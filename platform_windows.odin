@@ -296,6 +296,18 @@ windows_shutdown :: proc(s: ^Windows_State) {
 
 	win32.DestroyWindow(s.hwnd)
 
+	// ODIN_PLUG: the class of an editor goes with its window: a plugin DLL unloaded and another one loaded at the same address would find the first one's window procedure behind the same class name (crash)
+	if s.embedded {
+		module: win32.HMODULE
+		win32_ex.GetModuleHandleExW(
+			win32_ex.GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | win32_ex.GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+			rawptr(windows_window_proc),
+			&module,
+		)
+		class_name := windows_embedded_class_name(module)
+		win32.UnregisterClassW(cstring16(&class_name[0]), win32.HINSTANCE(module))
+	}
+
 	if s.hicon != nil {
 		win32.DestroyIcon(s.hicon)
 	}
