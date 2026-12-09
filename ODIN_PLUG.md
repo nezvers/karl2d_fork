@@ -12,16 +12,17 @@ Upstream base: `684e1f8` (Replace stb_rect_pack and stb_truetype with Odin ports
 | Commit | Files | What and why |
 |---|---|---|
 | embed into a parent window | `karl2d.odin` (`Init_Options.parent_window`), `platform_windows.odin` (`windows_init_embedded`, `windows_embedded_class_name`, `Windows_State.embedded/parent`, `windows_set_screen_size`, `windows_set_window_mode`, `WM_DESTROY`), `platform_bindings/windows/win32_extra` (`GetModuleHandleExW`) | Plugin editors are child windows inside the host's window. The window class is registered per DLL under a unique name and unregistered when the editor closes (two plugins built with Karl2D would otherwise share one window procedure). DPI awareness and `PostQuitMessage` are process wide and belong to the host. Window modes do not apply to a child window. |
+| embed into a parent window (Linux, X11) | `platform_linux.odin`, `platform_linux_window_x11.odin` (`embedded`), `platform_linux_embed.odin` (`Gl_Binding`, `get_gl_binding`, `set_gl_binding`, `make_window_current`, `get_native_window`, `get_native_window_size`), `platform_bindings/linux/x11` (`ReparentWindow`, `SetInputFocus`), `platform_bindings/linux/glx` (`GetCurrentContext/Drawable/Display`) | `parent_window` is the X11 window id. X11 is forced for embedded windows (hosts hand out X11 ids, Wayland sessions use XWayland), gamepads are left to the host, and scaling, size hints and window manager protocols do not apply to a child. The window takes the keyboard focus when clicked. The host's thread may have a GL context of its own, so an editor saves it, makes its own current and puts it back. |
 | allow several instances | `karl2d.odin` (`init`, `get_internal_state`) | A host opens one editor per plugin instance. `init` makes the new `State` current instead of asserting; editors switch with `set_internal_state` before drawing and can restore with `get_internal_state`. Only `s` and `frame_allocator` are package globals, `set_internal_state` already swaps both. |
 | per vertex colors | `karl2d.odin` (`Colored_Vertex`, `draw_colored_triangles`) | Triangles with a color per vertex for gradients (meters, spectra) in one batch; the batch is split in chunks so a long list never overflows it. |
 | pump only own messages | `platform_windows.odin` (`windows_get_events`) | The host runs the message loop of the UI thread. Embedded windows peek only their own messages, otherwise Karl2D would dispatch the host's messages. |
 
 Not code changes, how odin_plug uses Karl2D:
 - Host driven frames: Karl2D never owns a loop, the editor calls `update()`/`present()` from a host timer
-  (CLAP `timer-support`, VST3 `IRunLoop`/`WM_TIMER`). Use `Init_Options.disable_vsync = true` for embedded editors,
+  (Windows: `WM_TIMER`; Linux has no message loop in a plugin: CLAP `timer-support`, VST3 `IRunLoop`). Use `Init_Options.disable_vsync = true` for embedded editors,
   vsync would make every open editor wait for the display in turn.
 - No audio: build plugins with `-define:KARL2D_AUDIO_BACKEND=nil`, the plugin host owns audio.
-- Not done yet: Linux/macOS embedding (X11 reparenting, NSView child), they ignore `parent_window` for now.
+- Not done yet: macOS embedding (NSView child), it ignores `parent_window` for now.
 
 ## Rebasing on upstream
 

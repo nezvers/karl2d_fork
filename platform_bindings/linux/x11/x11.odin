@@ -417,6 +417,11 @@ CreateSimpleWindow: proc "c" (
 
 DestroyWindow: proc "c" (display: ^Display, window: Window)
 
+// ODIN_PLUG:
+RevertToParent :: i32(2)
+ReparentWindow: proc "c" (display: ^Display, window: Window, parent: Window, x: i32, y: i32)
+SetInputFocus: proc "c" (display: ^Display, focus: Window, revert_to: i32, time: Time)
+
 MapWindow: proc "c" (display: ^Display, window: Window) -> b32
 
 StoreName: proc "c" (display: ^Display, window: Window, name: cstring)
@@ -717,6 +722,8 @@ load :: proc() -> (missing: string, ok: bool) {
 		{"XDefaultRootWindow", &DefaultRootWindow},
 		{"XCreateSimpleWindow", &CreateSimpleWindow},
 		{"XDestroyWindow", &DestroyWindow},
+		{"XReparentWindow", &ReparentWindow}, // ODIN_PLUG:
+		{"XSetInputFocus", &SetInputFocus}, // ODIN_PLUG:
 		{"XMapWindow", &MapWindow},
 		{"XStoreName", &StoreName},
 		{"XSelectInput", &SelectInput},

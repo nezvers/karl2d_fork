@@ -8229,6 +8229,8 @@ Init_Options :: struct {
 	// ODIN_PLUG: Native window to embed into (HWND on Windows), used by audio plugin editors. When set,
 	// Karl2D creates a borderless child window that fills `screen_width` x `screen_height` of the parent,
 	// does not touch process wide settings (DPI awareness, quit messages) and only handles messages of
+	// TODO-UPDATE-COMMENT: Linux (X11, `parent_window` holds the window id) is implemented too.
+	//---
 	// its own window. `window_mode` and `monitor` are ignored. Only implemented on Windows for now.
 	parent_window: rawptr,
 }

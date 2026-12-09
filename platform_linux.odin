@@ -59,7 +59,17 @@ linux_init :: proc(
 ) {
 	s.allocator = allocator
 	
-	win, win_failure_reason, win_ok := linux_choose_windowing(frame_allocator)
+	win: Linux_Window_Interface
+	win_failure_reason: string
+	win_ok: bool
+
+	// ODIN_PLUG:
+	if options.parent_window != nil {
+		win = LINUX_WINDOW_X11
+		win_failure_reason, win_ok = win.is_available()
+	} else {
+		win, win_failure_reason, win_ok = linux_choose_windowing(frame_allocator)
+	}
 
 	if !win_ok {
 		log.panic(win_failure_reason)
@@ -89,6 +99,11 @@ linux_init :: proc(
 		options,
 		allocator,
 	)
+
+	// ODIN_PLUG:
+	if options.parent_window != nil {
+		return
+	}
 
 	linux_create_connected_gamepads(s)
 
