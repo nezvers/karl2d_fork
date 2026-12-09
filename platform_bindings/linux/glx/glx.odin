@@ -34,6 +34,11 @@ DestroyContext: proc "c" (dpy: ^x11.Display, ctx: ^Context)
 
 MakeCurrent: proc "c" (dpy: ^x11.Display, drawable: Drawable, ctx: ^Context) -> b32
 
+// ODIN_PLUG:
+GetCurrentContext: proc "c" () -> ^Context
+GetCurrentDrawable: proc "c" () -> Drawable
+GetCurrentDisplay: proc "c" () -> ^x11.Display
+
 GetProcAddress: proc "c" (procName: cstring) -> rawptr
 
 SwapBuffers: proc "c" (dpy: ^x11.Display, drawable: Drawable)
@@ -72,6 +77,9 @@ load :: proc() -> (missing: string, ok: bool) {
 	} {
 		{"glXDestroyContext", &DestroyContext},
 		{"glXMakeCurrent", &MakeCurrent},
+		{"glXGetCurrentContext", &GetCurrentContext}, // ODIN_PLUG:
+		{"glXGetCurrentDrawable", &GetCurrentDrawable}, // ODIN_PLUG:
+		{"glXGetCurrentDisplay", &GetCurrentDisplay}, // ODIN_PLUG:
 		{"glXGetProcAddress", &GetProcAddress},
 		{"glXSwapBuffers", &SwapBuffers},
 		{"glXChooseFBConfig", &ChooseFBConfig},
