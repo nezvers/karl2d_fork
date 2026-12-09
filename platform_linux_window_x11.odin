@@ -98,8 +98,9 @@ x11_init :: proc(
 	// the root window. See x11_fetch_window_scale.
 	s.resource_manager = X.InternAtom(s.display, "RESOURCE_MANAGER", false)
 	s.window_scale = x11_fetch_window_scale(s)
+	s.embedded = init_options.parent_window != nil // ODIN_PLUG:
 
-	if init_options.disable_auto_scale_hint {
+	if init_options.disable_auto_scale_hint || s.embedded { // ODIN_PLUG:
 		s.screen_width = screen_width
 		s.screen_height = screen_height
 	} else {
@@ -114,9 +115,9 @@ x11_init :: proc(
 	window_y: i32
 	requested_monitor_found := false
 	window_position_set := false
-	fullscreen_wanted := init_options.window_mode == .Borderless_Fullscreen
+	fullscreen_wanted := init_options.window_mode == .Borderless_Fullscreen && !s.embedded // ODIN_PLUG:
 
-	if init_options.monitor != MONITOR_NONE || fullscreen_wanted {
+	if (init_options.monitor != MONITOR_NONE && !s.embedded) || fullscreen_wanted { // ODIN_PLUG:
 		xrandr_monitors, xrandr_monitors_ok := x11_get_xrandr_monitors(s.display)
 
 		if xrandr_monitors_ok && len(xrandr_monitors) > 0 {
@@ -197,7 +198,12 @@ x11_init :: proc(
 		.FocusChange,
 	})
 	
-	x11_apply_size_hints(s, init_options.window_mode, window_position_set)
+	// ODIN_PLUG:
+	if s.embedded {
+		X.ReparentWindow(s.display, s.window, X.Window(uintptr(init_options.parent_window)), 0, 0)
+	} else {
+		x11_apply_size_hints(s, init_options.window_mode, window_position_set)
+	}
 
 	if fullscreen_wanted {
 		wm_fullscreen := X.InternAtom(s.display, "_NET_WM_STATE_FULLSCREEN", false)
@@ -217,7 +223,10 @@ x11_init :: proc(
 	X.MapWindow(s.display, s.window)
 
 	s.delete_msg = X.InternAtom(s.display, "WM_DELETE_WINDOW", false)
-	X.SetWMProtocols(s.display, s.window, &s.delete_msg, 1)
+
+	if !s.embedded { // ODIN_PLUG:
+		X.SetWMProtocols(s.display, s.window, &s.delete_msg, 1)
+	}
 
 	// Detectable auto-repeat means a held-down key produces repeated KeyPress events without an
 	// interleaved KeyRelease between them, so we can tell an initial press from a repeat by
@@ -253,7 +262,10 @@ x11_init :: proc(
 	root := X.DefaultRootWindow(s.display)
 	root_attribs: X.XWindowAttributes
 	X.GetWindowAttributes(s.display, root, &root_attribs)
-	X.SelectInput(s.display, root, root_attribs.your_event_mask | {.PropertyChange})
+
+	if !s.embedded { // ODIN_PLUG:
+		X.SelectInput(s.display, root, root_attribs.your_event_mask | {.PropertyChange})
+	}
 	s.window_mode = init_options.window_mode
 
 	// blank cursor for hiding it
@@ -306,6 +318,11 @@ x11_shutdown :: proc(s: ^X11_State) {
 
 	X.FreeCursor(s.display, s.blank_cursor)
 	X.DestroyWindow(s.display, s.window)
+
+	// ODIN_PLUG:
+	if s.embedded {
+		X.CloseDisplay(s.display)
+	}
 }
 
 x11_get_window_render_glue :: proc(s: ^X11_State) -> ^Window_Render_Glue {
@@ -384,6 +401,11 @@ x11_get_events :: proc(s: ^X11_State, events: ^[dynamic]Event) {
 			}
 
 		case .ButtonPress:
+			// ODIN_PLUG:
+			if s.embedded {
+				X.SetInputFocus(s.display, s.window, X.RevertToParent, X.CurrentTime)
+			}
+
 			if event.xbutton.button <= .Button3 {
 				btn: Mouse_Button
 
@@ -758,6 +780,11 @@ x11_get_window_mode :: proc(s: ^X11_State) -> Window_Mode {
 }
 
 x11_set_window_mode :: proc(s: ^X11_State, window_mode: Window_Mode) {
+	// ODIN_PLUG:
+	if s.embedded {
+		return
+	}
+
 	old_window_mode := s.window_mode
 	s.window_mode = window_mode
 
@@ -1385,6 +1412,7 @@ X11_State :: struct {
 
 	display: ^X.Display,
 	window: X.Window,
+	embedded: bool, // ODIN_PLUG:
 	delete_msg: X.Atom,
 	window_mode: Window_Mode,
 	monitor_after_map: Monitor_Id,
