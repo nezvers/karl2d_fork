@@ -5,7 +5,7 @@ The branch `render3d` of https://github.com/nezvers/karl2d_fork (the only branch
 and the 3D layer on top of them (the `RENDER3D:` commits, see `RENDER3D.md`). Every change is its own commit
 and every changed line is marked with `// ODIN_PLUG:` so rebasing on upstream stays easy.
 
-Upstream base: `684e1f8` (Replace stb_rect_pack and stb_truetype with Odin ports that do the minimal stuff Karl2d needs)
+Upstream base: `c953805` (Fix bit-set-transmute compile error)
 
 ## Changes
 
