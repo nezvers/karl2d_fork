@@ -72,6 +72,7 @@ r3d_gl_init :: proc(s: ^R3d_GL_State, rb_state: ^Render_Backend_State, max_insta
 		gl.Uniform1i(gl.GetUniformLocation(program, "light_data"), 3)
 		gl.Uniform1i(gl.GetUniformLocation(program, "cluster_grid"), 4)
 		gl.Uniform1i(gl.GetUniformLocation(program, "light_indices"), 5)
+		gl.Uniform1i(gl.GetUniformLocation(program, "normal_tex"), 6)
 		gl.UniformBlockBinding(program, gl.GetUniformBlockIndex(program, "Globals"), 0)
 		gl.UniformBlockBinding(program, gl.GetUniformBlockIndex(program, "Material"), 1)
 	}
@@ -228,6 +229,7 @@ r3d_gl_begin_pass :: proc(s: ^R3d_GL_State, target: Render_Target_Handle, width,
 	gl.BindSampler(0, s.sampler_point)
 	gl.BindSampler(1, s.sampler_linear)
 	gl.BindSampler(2, s.sampler_linear)
+	gl.BindSampler(6, s.sampler_linear)
 
 	for i in 0 ..< 3 {
 		gl.ActiveTexture(u32(gl.TEXTURE3 + i))
@@ -271,6 +273,7 @@ r3d_gl_draw :: proc(
 	material: ^R3d_Material_Constants,
 	albedo: Render_Backend_Texture,
 	ramp: Render_Backend_Texture,
+	normal: Render_Backend_Texture,
 	instances: []R3d_Instance,
 ) {
 	count := min(len(instances), s.max_instances)
@@ -298,6 +301,8 @@ r3d_gl_draw :: proc(
 	gl.BindTexture(gl.TEXTURE_2D, r3d_gl_native_texture(s, albedo))
 	gl.ActiveTexture(gl.TEXTURE2)
 	gl.BindTexture(gl.TEXTURE_2D, r3d_gl_native_texture(s, ramp))
+	gl.ActiveTexture(gl.TEXTURE6)
+	gl.BindTexture(gl.TEXTURE_2D, r3d_gl_native_texture(s, normal))
 	gl.ActiveTexture(gl.TEXTURE0)
 
 	cull_back := pass == .Main

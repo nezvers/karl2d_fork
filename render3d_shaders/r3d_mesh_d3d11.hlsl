@@ -28,6 +28,7 @@ cbuffer Material : register(b1) {
 	float4 outline_params;
 	float4 flags;
 	float4 wind_material;
+	float4 normal_params;
 };
 
 Texture2D instance_data : register(t0);
@@ -36,6 +37,7 @@ Texture2D ramp_tex : register(t2);
 Texture2D light_data : register(t3);
 Texture2D cluster_grid : register(t4);
 Texture2D light_indices : register(t5);
+Texture2D normal_tex : register(t6);
 SamplerState point_smp : register(s0);
 SamplerState linear_smp : register(s1);
 
@@ -249,6 +251,33 @@ float4 ps_main(VS_OUT i) : SV_Target {
 		color = base.rgb;
 	} else {
 		float3 n = normalize(i.normal);
+
+		if (normal_params.x > 0.5) {
+			float3 dp1 = ddx(i.world_pos);
+			float3 dp2 = ddy(i.world_pos);
+			float2 duv1 = ddx(i.uv);
+			float2 duv2 = ddy(i.uv);
+			float det = duv1.x * duv2.y - duv2.x * duv1.y;
+			float3 tangent = (dp1 * duv2.y - dp2 * duv1.y) / (abs(det) > 1e-20 ? det : 1.0);
+			float3 bitangent_ref = -(dp2 * duv1.x - dp1 * duv2.x) / (abs(det) > 1e-20 ? det : 1.0);
+
+			if (abs(det) > 1e-20 && dot(tangent, tangent) > 1e-20) {
+				float3 t = normalize(tangent - n * dot(n, tangent));
+				float3 b = cross(n, t);
+
+				if (dot(b, bitangent_ref) < 0.0) {
+					b = -b;
+				}
+
+				float3 local = normal_tex.Sample(linear_smp, i.uv).rgb * 2.0 - 1.0;
+				float3 bent = t * (local.x * normal_params.y) + b * (local.y * normal_params.y) + n * local.z;
+
+				if (dot(bent, bent) > 1e-12) {
+					n = normalize(bent);
+				}
+			}
+		}
+
 		float3 view_vec = camera_position.xyz - i.world_pos;
 		float dist = length(view_vec);
 		float3 v = view_vec / max(dist, 0.0001);
