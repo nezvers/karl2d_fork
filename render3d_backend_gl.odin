@@ -73,6 +73,9 @@ r3d_gl_init :: proc(s: ^R3d_GL_State, rb_state: ^Render_Backend_State, max_insta
 		gl.Uniform1i(gl.GetUniformLocation(program, "cluster_grid"), 4)
 		gl.Uniform1i(gl.GetUniformLocation(program, "light_indices"), 5)
 		gl.Uniform1i(gl.GetUniformLocation(program, "normal_tex"), 6)
+		gl.Uniform1i(gl.GetUniformLocation(program, "emissive_tex"), 7)
+		gl.Uniform1i(gl.GetUniformLocation(program, "occlusion_tex"), 8)
+		gl.Uniform1i(gl.GetUniformLocation(program, "metal_tex"), 9)
 		gl.UniformBlockBinding(program, gl.GetUniformBlockIndex(program, "Globals"), 0)
 		gl.UniformBlockBinding(program, gl.GetUniformBlockIndex(program, "Material"), 1)
 	}
@@ -230,6 +233,9 @@ r3d_gl_begin_pass :: proc(s: ^R3d_GL_State, target: Render_Target_Handle, width,
 	gl.BindSampler(1, s.sampler_linear)
 	gl.BindSampler(2, s.sampler_linear)
 	gl.BindSampler(6, s.sampler_linear)
+	gl.BindSampler(7, s.sampler_linear)
+	gl.BindSampler(8, s.sampler_linear)
+	gl.BindSampler(9, s.sampler_linear)
 
 	for i in 0 ..< 3 {
 		gl.ActiveTexture(u32(gl.TEXTURE3 + i))
@@ -241,7 +247,7 @@ r3d_gl_begin_pass :: proc(s: ^R3d_GL_State, target: Render_Target_Handle, width,
 }
 
 r3d_gl_end_pass :: proc(s: ^R3d_GL_State) {
-	for unit in 0 ..< 6 {
+	for unit in 0 ..< 10 {
 		gl.ActiveTexture(u32(gl.TEXTURE0 + unit))
 		gl.BindTexture(gl.TEXTURE_2D, 0)
 		gl.BindSampler(u32(unit), 0)
@@ -273,7 +279,7 @@ r3d_gl_draw :: proc(
 	material: ^R3d_Material_Constants,
 	albedo: Render_Backend_Texture,
 	ramp: Render_Backend_Texture,
-	normal: Render_Backend_Texture,
+	maps: R3d_Backend_Maps,
 	instances: []R3d_Instance,
 ) {
 	count := min(len(instances), s.max_instances)
@@ -302,7 +308,13 @@ r3d_gl_draw :: proc(
 	gl.ActiveTexture(gl.TEXTURE2)
 	gl.BindTexture(gl.TEXTURE_2D, r3d_gl_native_texture(s, ramp))
 	gl.ActiveTexture(gl.TEXTURE6)
-	gl.BindTexture(gl.TEXTURE_2D, r3d_gl_native_texture(s, normal))
+	gl.BindTexture(gl.TEXTURE_2D, r3d_gl_native_texture(s, maps.normal))
+	gl.ActiveTexture(gl.TEXTURE7)
+	gl.BindTexture(gl.TEXTURE_2D, r3d_gl_native_texture(s, maps.emissive))
+	gl.ActiveTexture(gl.TEXTURE8)
+	gl.BindTexture(gl.TEXTURE_2D, r3d_gl_native_texture(s, maps.occlusion))
+	gl.ActiveTexture(gl.TEXTURE9)
+	gl.BindTexture(gl.TEXTURE_2D, r3d_gl_native_texture(s, maps.metal))
 	gl.ActiveTexture(gl.TEXTURE0)
 
 	cull_back := pass == .Main
@@ -310,6 +322,21 @@ r3d_gl_draw :: proc(
 		cull_back = !cull_back
 	}
 	gl.CullFace(gl.BACK if cull_back else gl.FRONT)
+
+	if pass == .Main && material.pipeline.x > 0.5 {
+		gl.Disable(gl.CULL_FACE)
+	} else {
+		gl.Enable(gl.CULL_FACE)
+	}
+
+	if pass == .Main && material.pipeline.y > 0.5 {
+		gl.Enable(gl.BLEND)
+		gl.BlendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE)
+		gl.DepthMask(false)
+	} else {
+		gl.Disable(gl.BLEND)
+		gl.DepthMask(true)
+	}
 
 	gl.UseProgram(s.programs[pass])
 	gl.BindVertexArray(mesh.vertex_array)

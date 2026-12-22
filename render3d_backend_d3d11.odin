@@ -35,8 +35,10 @@ R3d_D3D11_State :: struct {
 	vertex_shaders: [R3d_Pass]^d3d11.IVertexShader,
 	pixel_shaders: [R3d_Pass]^d3d11.IPixelShader,
 	input_layout: ^d3d11.IInputLayout,
-	rasterizers: [2]^d3d11.IRasterizerState,
+	rasterizers: [3]^d3d11.IRasterizerState,
 	depth_state: ^d3d11.IDepthStencilState,
+	depth_state_blend: ^d3d11.IDepthStencilState,
+	blend_state: ^d3d11.IBlendState,
 	globals_buffer: ^d3d11.IBuffer,
 	material_buffer: ^d3d11.IBuffer,
 	instance_texture: ^d3d11.ITexture2D,
@@ -123,7 +125,7 @@ r3d_d3d11_init :: proc(s: ^R3d_D3D11_State, rb_state: ^Render_Backend_State, max
 		return false
 	}
 
-	for cull, i in ([2]d3d11.CULL_MODE{.BACK, .FRONT}) {
+	for cull, i in ([3]d3d11.CULL_MODE{.BACK, .FRONT, .NONE}) {
 		desc := d3d11.RASTERIZER_DESC {
 			FillMode = .SOLID,
 			CullMode = cull,
@@ -144,6 +146,32 @@ r3d_d3d11_init :: proc(s: ^R3d_D3D11_State, rb_state: ^Render_Backend_State, max
 	}
 
 	if !d3d11_check(s.rb, device->CreateDepthStencilState(&depth_desc, &s.depth_state)) {
+		return false
+	}
+
+	depth_blend_desc := depth_desc
+	depth_blend_desc.DepthWriteMask = .ZERO
+
+	if !d3d11_check(s.rb, device->CreateDepthStencilState(&depth_blend_desc, &s.depth_state_blend)) {
+		return false
+	}
+
+	blend_desc := d3d11.BLEND_DESC {
+		RenderTarget = {
+			0 = {
+				BlendEnable = true,
+				SrcBlend = .SRC_ALPHA,
+				DestBlend = .INV_SRC_ALPHA,
+				BlendOp = .ADD,
+				SrcBlendAlpha = .ZERO,
+				DestBlendAlpha = .ONE,
+				BlendOpAlpha = .ADD,
+				RenderTargetWriteMask = u8(transmute(u32)d3d11.COLOR_WRITE_ENABLE_ALL),
+			},
+		},
+	}
+
+	if !d3d11_check(s.rb, device->CreateBlendState(&blend_desc, &s.blend_state)) {
 		return false
 	}
 
@@ -269,6 +297,8 @@ r3d_d3d11_shutdown :: proc(s: ^R3d_D3D11_State) {
 
 	if s.input_layout != nil { s.input_layout->Release() }
 	if s.depth_state != nil { s.depth_state->Release() }
+	if s.depth_state_blend != nil { s.depth_state_blend->Release() }
+	if s.blend_state != nil { s.blend_state->Release() }
 	if s.globals_buffer != nil { s.globals_buffer->Release() }
 	if s.material_buffer != nil { s.material_buffer->Release() }
 	if s.instance_view != nil { s.instance_view->Release() }
@@ -390,9 +420,9 @@ r3d_d3d11_begin_pass :: proc(s: ^R3d_D3D11_State, target: Render_Target_Handle, 
 
 r3d_d3d11_end_pass :: proc(s: ^R3d_D3D11_State) {
 	dc := s.rb.device_context
-	no_views := [6]^d3d11.IShaderResourceView{}
+	no_views := [9]^d3d11.IShaderResourceView{}
 	dc->VSSetShaderResources(0, 1, &no_views[0])
-	dc->PSSetShaderResources(1, 6, &no_views[0])
+	dc->PSSetShaderResources(1, 9, &no_views[0])
 	dc->OMSetRenderTargets(0, nil, nil)
 	d3d11_log_messages(s.rb)
 }
@@ -412,7 +442,7 @@ r3d_d3d11_draw :: proc(
 	material: ^R3d_Material_Constants,
 	albedo: Render_Backend_Texture,
 	ramp: Render_Backend_Texture,
-	normal: Render_Backend_Texture,
+	maps: R3d_Backend_Maps,
 	instances: []R3d_Instance,
 ) {
 	dc := s.rb.device_context
@@ -447,13 +477,31 @@ r3d_d3d11_draw :: proc(
 		r3d_d3d11_native_view(s, ramp),
 	}
 	dc->PSSetShaderResources(1, 2, &views[0])
-	normal_view := r3d_d3d11_native_view(s, normal)
-	dc->PSSetShaderResources(6, 1, &normal_view)
+	map_views := [4]^d3d11.IShaderResourceView {
+		r3d_d3d11_native_view(s, maps.normal),
+		r3d_d3d11_native_view(s, maps.emissive),
+		r3d_d3d11_native_view(s, maps.occlusion),
+		r3d_d3d11_native_view(s, maps.metal),
+	}
+	dc->PSSetShaderResources(6, 4, &map_views[0])
 
 	rasterizer_index := 0 if pass == .Main else 1
+	blended := pass == .Main && material.pipeline.y > 0.5
+
+	if blended {
+		dc->OMSetDepthStencilState(s.depth_state_blend, 0)
+		dc->OMSetBlendState(s.blend_state, nil, ~u32(0))
+	} else {
+		dc->OMSetDepthStencilState(s.depth_state, 0)
+		dc->OMSetBlendState(nil, nil, ~u32(0))
+	}
 
 	if s.flip_y {
 		rasterizer_index = 1 - rasterizer_index
+	}
+
+	if pass == .Main && material.pipeline.x > 0.5 {
+		rasterizer_index = 2
 	}
 
 	dc->RSSetState(s.rasterizers[rasterizer_index])
