@@ -96,7 +96,7 @@ R3d_Material :: struct {
 	card_grid: [2]f32,
 	card_ambient: f32,
 	// the mesh a card takes over from: fades out by a dither between limit/1.08 and limit (params[2] = (height of the card's centre above the instance origin, limit, phase, 0), the
-	// distance is camera to that centre) and is lit like a card (vertex color, sun, `card_ambient`), so the two meet without a jump. Needs `use_vertex_color`.
+	// distance is camera to that centre) and is lit like a card (vertex color, sun, `card_ambient`), so the two meet without a jump. Reads the vertex color (`use_vertex_color`), the `albedo` texture times `tint` and the `cutout` alpha when set; `double_sided` turns the normal to the viewer.
 	mesh_dither: bool,
 }
 

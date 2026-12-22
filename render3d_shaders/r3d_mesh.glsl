@@ -394,8 +394,12 @@ void main() {
 
 		if (v_card_b.z <= (float(CARD_BAYER[index]) + 0.5) / 16.0) discard;
 
-		vec4 mesh_base = tint * v_instance_tint * v_color;
+		vec4 mesh_base = tint * v_instance_tint;
+		if (flags.x > 0.5) mesh_base *= texture(albedo_tex, v_uv);
+		if (flags.y > 0.5) mesh_base *= v_color;
+		if (flags.z > 0.0 && mesh_base.a < flags.z) discard;
 		vec3 mesh_n = normalize(v_normal);
+		if (pipeline_params.x > 0.5 && dot(mesh_n, camera_position.xyz - v_world_pos) < 0.0) mesh_n = -mesh_n;
 		float mesh_ambient = outline_params.y;
 		float mesh_shade = mesh_ambient + (1.0 - mesh_ambient) * max(dot(mesh_n, sun_direction.xyz), 0.0);
 		frag_color = vec4(pow(pow(mesh_base.rgb, vec3(2.2)) * mesh_shade, vec3(1.0 / 2.2)), 1.0);
