@@ -367,8 +367,12 @@ float4 ps_main(VS_OUT i) : SV_Target {
 
 		if (i.card_b.z <= (float(bayer[index]) + 0.5) / 16.0) discard;
 
-		float4 mesh_base = tint * i.instance_tint * i.color;
+		float4 mesh_base = tint * i.instance_tint;
+		if (flags.x > 0.5) mesh_base *= SAMPLE_MATERIAL(albedo_tex, i.uv);
+		if (flags.y > 0.5) mesh_base *= i.color;
+		if (flags.z > 0.0 && mesh_base.a < flags.z) discard;
 		float3 mesh_n = normalize(i.normal);
+		if (pipeline_params.x > 0.5 && dot(mesh_n, camera_position.xyz - i.world_pos) < 0.0) mesh_n = -mesh_n;
 		float mesh_ambient = outline_params.y;
 		float mesh_shade = mesh_ambient + (1.0 - mesh_ambient) * max(dot(mesh_n, sun_direction.xyz), 0.0);
 		return float4(pow(pow(mesh_base.rgb, 2.2) * mesh_shade, 1.0 / 2.2), 1.0);
