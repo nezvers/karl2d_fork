@@ -36,6 +36,9 @@ layout(std140) uniform Material {
 	vec4 flags;
 	vec4 wind_material;
 	vec4 normal_params;
+	vec4 emissive_params;
+	vec4 surface_params;
+	vec4 pipeline_params;
 };
 
 uniform sampler2D instance_data;
@@ -45,6 +48,9 @@ uniform sampler2D light_data;
 uniform sampler2D cluster_grid;
 uniform sampler2D light_indices;
 uniform sampler2D normal_tex;
+uniform sampler2D emissive_tex;
+uniform sampler2D occlusion_tex;
+uniform sampler2D metal_tex;
 
 #define INSTANCES_PER_ROW 128
 #define INSTANCE_TEXELS 8
@@ -275,6 +281,10 @@ void main() {
 	} else {
 		vec3 n = normalize(v_normal);
 
+		if (pipeline_params.x > 0.5 && dot(n, camera_position.xyz - v_world_pos) < 0.0) {
+			n = -n;
+		}
+
 		if (normal_params.x > 0.5) {
 			vec3 dp1 = dFdx(v_world_pos);
 			vec3 dp2 = dFdy(v_world_pos);
@@ -310,7 +320,37 @@ void main() {
 		float lit = toon_light(ndl * 0.5 + 0.5);
 		float shade = mix(toon.w, 1.0, lit);
 		vec3 ambient = mix(ambient_ground.rgb, ambient_sky.rgb, n.y * 0.5 + 0.5);
+		if (surface_params.x > 0.0) {
+			shade -= toon.w * surface_params.x * (1.0 - texture(occlusion_tex, v_uv).r);
+		}
+
 		color = base.rgb * (ambient * (1.0 - 0.5 * lit) + sun_color.rgb * shade + cluster_lights(n, v_world_pos));
+
+		if (surface_params.y > 0.5) {
+			float metallic = surface_params.z;
+			float roughness = surface_params.w;
+
+			if (surface_params.y > 1.5) {
+				vec3 mr = texture(metal_tex, v_uv).rgb;
+				roughness *= mr.g;
+				metallic *= mr.b;
+			}
+
+			metallic = clamp(metallic, 0.0, 1.0);
+			roughness = clamp(roughness, 0.0, 1.0);
+			vec3 hv = normalize(l + v);
+			float shininess = 4.0 + 252.0 * (1.0 - roughness) * (1.0 - roughness);
+			float highlight = ndl > 0.0 ? pow(clamp(dot(n, hv), 0.0, 1.0), shininess) : 0.0;
+			color = color * (1.0 - 0.65 * metallic) + (vec3(0.04 * (1.0 - metallic)) + base.rgb * metallic) * highlight;
+		}
+
+		vec3 emit = emissive_params.rgb;
+
+		if (emissive_params.a > 0.5) {
+			emit *= texture(emissive_tex, v_uv).rgb;
+		}
+
+		color += emit;
 
 		if (specular.a > 0.0) {
 			vec3 h = normalize(l + v);

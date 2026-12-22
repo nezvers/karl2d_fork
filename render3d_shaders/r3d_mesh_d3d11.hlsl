@@ -29,6 +29,9 @@ cbuffer Material : register(b1) {
 	float4 flags;
 	float4 wind_material;
 	float4 normal_params;
+	float4 emissive_params;
+	float4 surface_params;
+	float4 pipeline_params;
 };
 
 Texture2D instance_data : register(t0);
@@ -38,6 +41,9 @@ Texture2D light_data : register(t3);
 Texture2D cluster_grid : register(t4);
 Texture2D light_indices : register(t5);
 Texture2D normal_tex : register(t6);
+Texture2D emissive_tex : register(t7);
+Texture2D occlusion_tex : register(t8);
+Texture2D metal_tex : register(t9);
 SamplerState point_smp : register(s0);
 SamplerState linear_smp : register(s1);
 
@@ -252,6 +258,10 @@ float4 ps_main(VS_OUT i) : SV_Target {
 	} else {
 		float3 n = normalize(i.normal);
 
+		if (pipeline_params.x > 0.5 && dot(n, camera_position.xyz - i.world_pos) < 0.0) {
+			n = -n;
+		}
+
 		if (normal_params.x > 0.5) {
 			float3 dp1 = ddx(i.world_pos);
 			float3 dp2 = ddy(i.world_pos);
@@ -287,7 +297,37 @@ float4 ps_main(VS_OUT i) : SV_Target {
 		float lit = toon_light(ndl * 0.5 + 0.5);
 		float shade = lerp(toon.w, 1.0, lit);
 		float3 ambient = lerp(ambient_ground.rgb, ambient_sky.rgb, n.y * 0.5 + 0.5);
+		if (surface_params.x > 0.0) {
+			shade -= toon.w * surface_params.x * (1.0 - occlusion_tex.Sample(linear_smp, i.uv).r);
+		}
+
 		color = base.rgb * (ambient * (1.0 - 0.5 * lit) + sun_color.rgb * shade + cluster_lights(n, i.world_pos, i.clip_info));
+
+		if (surface_params.y > 0.5) {
+			float metallic = surface_params.z;
+			float roughness = surface_params.w;
+
+			if (surface_params.y > 1.5) {
+				float3 mr = metal_tex.Sample(linear_smp, i.uv).rgb;
+				roughness *= mr.g;
+				metallic *= mr.b;
+			}
+
+			metallic = clamp(metallic, 0.0, 1.0);
+			roughness = clamp(roughness, 0.0, 1.0);
+			float3 hv = normalize(l + v);
+			float shininess = 4.0 + 252.0 * (1.0 - roughness) * (1.0 - roughness);
+			float highlight = ndl > 0.0 ? pow(clamp(dot(n, hv), 0.0, 1.0), shininess) : 0.0;
+			color = color * (1.0 - 0.65 * metallic) + (float3(0.04 * (1.0 - metallic), 0.04 * (1.0 - metallic), 0.04 * (1.0 - metallic)) + base.rgb * metallic) * highlight;
+		}
+
+		float3 emit = emissive_params.rgb;
+
+		if (emissive_params.a > 0.5) {
+			emit *= emissive_tex.Sample(linear_smp, i.uv).rgb;
+		}
+
+		color += emit;
 
 		if (specular.a > 0.0) {
 			float3 h = normalize(l + v);

@@ -22,6 +22,7 @@ with `RENDER3D:`. No upstream-owned file is edited: `git diff --stat odin_plug..
 | `render3d_backend_webgl.odin` | WebGL2 (html5): same source and shader file (GLSL ES 3.00 header), WebGL binding types |
 | `render3d_backend_nil.odin` | headless: counts passes, draws, instances, triangles |
 | `render3d_internal.odin` | the one place that asks karl2d for its state |
+| `examples_3d/surface` | emissive color and map, occlusion map, metal and roughness, alpha blend, double sided parts (`R3d_Material.emissive`, `emissive_map`, `occlusion_map`, `occlusion_strength`, `metal`, `metallic`, `roughness`, `metal_map`, `blend`, `double_sided`; texture units 7, 8, 9, material constants 208 bytes; the metal look is a Blinn Phong highlight, occlusion lowers the shade floor, blend draws without depth writes, the caller orders blended draws far to near) |
 | `examples_3d/lights` | 256 coloured point lights and 4 spot lights, one forward pass; HUD shows cluster entries |
 | `examples_3d/foliage_wind` | 8,100 trees in ONE draw call: wind sway in the vertex shader (material `wind_weight`/`wind_height`, globals wind block), grow-in tweens on the GPU, CPU culling; same screenshot mode as toon_scene |
 | `examples_3d/toon_scene` | toon + rim + outline + fog, 64 cubes in one draw call; `-define:R3D_SCREENSHOT=out.png -define:R3D_FRAMES=30` writes a PNG and exits |

@@ -199,7 +199,8 @@ r3d_draw :: proc(mesh: R3d_Mesh, material: R3d_Material, instances: []R3d_Instan
 
 	ks := r3d_karl2d_state()
 	constants := r3d_make_material_constants(material)
-	albedo, ramp, normal: Render_Backend_Texture
+	albedo, ramp: Render_Backend_Texture
+	maps: R3d_Backend_Maps
 
 	if tex := hm.get(&ks.textures, material.albedo); tex != nil {
 		albedo = tex.rb_texture
@@ -210,7 +211,19 @@ r3d_draw :: proc(mesh: R3d_Mesh, material: R3d_Material, instances: []R3d_Instan
 	}
 
 	if tex := hm.get(&ks.textures, material.normal_map); tex != nil {
-		normal = tex.rb_texture
+		maps.normal = tex.rb_texture
+	}
+
+	if tex := hm.get(&ks.textures, material.emissive_map); tex != nil {
+		maps.emissive = tex.rb_texture
+	}
+
+	if tex := hm.get(&ks.textures, material.occlusion_map); tex != nil {
+		maps.occlusion = tex.rb_texture
+	}
+
+	if tex := hm.get(&ks.textures, material.metal_map); tex != nil {
+		maps.metal = tex.rb_texture
 	}
 
 	rest := instances
@@ -220,13 +233,13 @@ r3d_draw :: proc(mesh: R3d_Mesh, material: R3d_Material, instances: []R3d_Instan
 		chunk := rest[:count]
 		rest = rest[count:]
 
-		r3d.backend.draw(r3d.backend_state, object.native, .Main, &constants, albedo, ramp, normal, chunk)
+		r3d.backend.draw(r3d.backend_state, object.native, .Main, &constants, albedo, ramp, maps, chunk)
 		r3d.stats.draw_calls += 1
 		r3d.stats.instances += count
 		r3d.stats.triangles += object.native.index_count / 3 * count
 
 		if material.outline_width > 0 {
-			r3d.backend.draw(r3d.backend_state, object.native, .Outline, &constants, albedo, ramp, normal, chunk)
+			r3d.backend.draw(r3d.backend_state, object.native, .Outline, &constants, albedo, ramp, maps, chunk)
 			r3d.stats.draw_calls += 1
 		}
 	}
@@ -320,6 +333,16 @@ r3d_make_material_constants :: proc(m: R3d_Material) -> R3d_Material_Constants {
 	if m.normal_map != TEXTURE_NONE {
 		c.normal = {1, m.normal_scale if m.normal_scale > 0 else 1, 0, 0}
 	}
+	has_emissive_map := (m.emissive_map != TEXTURE_NONE)
+	c.emissive = {m.emissive.x, m.emissive.y, m.emissive.z, 1 if has_emissive_map else 0}
+	has_occlusion_map := (m.occlusion_map != TEXTURE_NONE)
+	c.surface.x = (m.occlusion_strength if m.occlusion_strength > 0 else 1) if has_occlusion_map else 0
+	if m.metal {
+		c.surface.y = 2 if (m.metal_map != TEXTURE_NONE) else 1
+		c.surface.z = m.metallic
+		c.surface.w = m.roughness
+	}
+	c.pipeline = {1 if m.double_sided else 0, 1 if m.blend else 0, 0, 0}
 	return c
 }
 

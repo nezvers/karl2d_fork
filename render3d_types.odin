@@ -63,6 +63,16 @@ R3d_Material :: struct {
 	ramp: Texture,
 	normal_map: Texture,
 	normal_scale: f32,
+	emissive: Vec3,
+	emissive_map: Texture,
+	occlusion_map: Texture,
+	occlusion_strength: f32,
+	metallic: f32,
+	roughness: f32,
+	metal: bool,
+	metal_map: Texture,
+	double_sided: bool,
+	blend: bool,
 	toon_bands: f32,
 	toon_softness: f32,
 	toon_ramp_mix: f32,
@@ -112,10 +122,20 @@ R3d_Material_Constants :: struct #align(16) {
 	flags: [4]f32,
 	wind: [4]f32,
 	normal: [4]f32,
+	emissive: [4]f32,
+	surface: [4]f32,
+	pipeline: [4]f32,
+}
+
+R3d_Backend_Maps :: struct {
+	normal: Render_Backend_Texture,
+	emissive: Render_Backend_Texture,
+	occlusion: Render_Backend_Texture,
+	metal: Render_Backend_Texture,
 }
 
 #assert(size_of(R3d_Globals) % 16 == 0)
-#assert(size_of(R3d_Material_Constants) == 160)
+#assert(size_of(R3d_Material_Constants) == 208)
 
 R3d_Pass :: enum {
 	Main,
