@@ -10,6 +10,8 @@ R3D_BACKEND_NIL :: R3d_Backend_Interface {
 	shutdown = r3d_nil_shutdown,
 	create_mesh = r3d_nil_create_mesh,
 	destroy_mesh = r3d_nil_destroy_mesh,
+	create_shader = r3d_nil_create_shader,
+	destroy_shader = r3d_nil_destroy_shader,
 	upload_lights = r3d_nil_upload_lights,
 	begin_pass = r3d_nil_begin_pass,
 	end_pass = r3d_nil_end_pass,
@@ -24,6 +26,8 @@ R3d_Nil_State :: struct {
 	instances: int,
 	triangles: int,
 	meshes_alive: int,
+	shaders_alive: int,
+	custom_draws: int,
 	last_globals: R3d_Globals,
 	last_flip_y: bool,
 	light_uploads: int,
@@ -45,6 +49,15 @@ r3d_nil_destroy_mesh :: proc(s: ^R3d_Nil_State, mesh: R3d_Backend_Mesh) {
 	s.meshes_alive -= 1
 }
 
+r3d_nil_create_shader :: proc(s: ^R3d_Nil_State, source: R3d_Shader_Source) -> (R3d_Backend_Shader, bool) {
+	s.shaders_alive += 1
+	return {program = 1}, true
+}
+
+r3d_nil_destroy_shader :: proc(s: ^R3d_Nil_State, shader: R3d_Backend_Shader) {
+	s.shaders_alive -= 1
+}
+
 r3d_nil_upload_lights :: proc(s: ^R3d_Nil_State, textures: ^R3d_Light_Textures) {
 	s.light_uploads += 1
 }
@@ -62,6 +75,7 @@ r3d_nil_draw :: proc(
 	s: ^R3d_Nil_State,
 	mesh: R3d_Backend_Mesh,
 	pass: R3d_Pass,
+	shader: R3d_Backend_Shader,
 	material: ^R3d_Material_Constants,
 	albedo: Render_Backend_Texture,
 	ramp: Render_Backend_Texture,
@@ -69,6 +83,11 @@ r3d_nil_draw :: proc(
 	instances: []R3d_Instance,
 ) {
 	s.draws[pass] += 1
+
+	if shader != {} {
+		s.custom_draws += 1
+	}
+
 	s.instances += len(instances)
 	s.triangles += mesh.index_count / 3 * len(instances)
 }

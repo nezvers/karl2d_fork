@@ -255,7 +255,7 @@ test_mesh_append_transforms_and_offsets :: proc(t: ^testing.T) {
 
 @(test)
 test_material_wind_reaches_the_gpu_constants :: proc(t: ^testing.T) {
-	testing.expect_value(t, size_of(k2.R3d_Material_Constants), 208)
+	testing.expect_value(t, size_of(k2.R3d_Material_Constants), 272)
 	testing.expect_value(t, size_of(k2.R3d_Material_Constants) % 16, 0)
 	testing.expect_value(t, size_of(k2.R3d_Globals) % 16, 0)
 	material := k2.r3d_material_default()
@@ -401,4 +401,42 @@ test_light_binning_edge_cases :: proc(t: ^testing.T) {
 	testing.expect(t, stats.dropped_entries > 0, "a cluster holds a fixed number of lights, the rest is counted as dropped")
 
 	testing.expect_value(t, k2.r3d_pack_lights(textures, make([]k2.R3d_Light, k2.R3D_MAX_LIGHTS + 50)), k2.R3D_MAX_LIGHTS)
+}
+
+@(test)
+test_a_custom_shader_is_created_drawn_with_user_values_and_destroyed :: proc(t: ^testing.T) {
+	k2.init(64, 64, "custom shader test", options = {depth_test = true})
+	defer k2.shutdown()
+	if !testing.expect(t, k2.r3d_init()) { return }
+	defer k2.r3d_shutdown()
+
+	data := k2.r3d_mesh_data_cube({1, 1, 1})
+	cube, ok := k2.r3d_mesh_create_from_data(data)
+	k2.r3d_mesh_data_destroy(&data)
+	testing.expect(t, ok)
+
+	shader, shader_ok := k2.r3d_shader_create({glsl = "void main() {}", hlsl = "void vs_main() {}"})
+	testing.expect(t, shader_ok)
+	testing.expect(t, shader != {})
+
+	material := k2.r3d_material_default()
+	material.shader = shader
+	material.user[2] = {1, 2, 3, 4}
+
+	camera := k2.R3d_Camera {position = {0, 0, 5}, target = {0, 0, 0}, fov_y_degrees = 60, near = 0.1}
+	k2.r3d_begin_scene(camera, k2.r3d_environment_default())
+	k2.r3d_draw(cube, material, {k2.r3d_instance({0, 0, 0})})
+	// an outline is a feature of the built-in shader only: a custom one draws its main pass alone
+	material.outline_width = 3
+	k2.r3d_draw(cube, material, {k2.r3d_instance({0, 0, 0})})
+	k2.r3d_end_scene()
+	stats := k2.r3d_stats()
+	testing.expect_value(t, stats.draw_calls, 2)
+
+	k2.r3d_shader_destroy(shader)
+	// a destroyed shader draws nothing instead of falling back to the built-in one
+	k2.r3d_begin_scene(camera, k2.r3d_environment_default())
+	k2.r3d_draw(cube, material, {k2.r3d_instance({0, 0, 0})})
+	k2.r3d_end_scene()
+	testing.expect_value(t, k2.r3d_stats().draw_calls, 2)
 }

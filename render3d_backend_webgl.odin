@@ -17,12 +17,15 @@ R3D_BACKEND_WEBGL :: R3d_Backend_Interface {
 	create_mesh = r3d_webgl_create_mesh,
 	upload_lights = r3d_webgl_upload_lights,
 	destroy_mesh = r3d_webgl_destroy_mesh,
+	create_shader = r3d_webgl_create_shader,
+	destroy_shader = r3d_webgl_destroy_shader,
 	begin_pass = r3d_webgl_begin_pass,
 	end_pass = r3d_webgl_end_pass,
 	draw = r3d_webgl_draw,
 	read_pixels = r3d_webgl_read_pixels,
 }
 
+R3D_COMMON_SHADER_WEBGL :: #load("render3d_shaders/r3d_common.glsl", string)
 R3D_MESH_SHADER_WEBGL :: #load("render3d_shaders/r3d_mesh.glsl", string)
 
 R3d_WebGL_State :: struct {
@@ -44,12 +47,53 @@ R3d_WebGL_State :: struct {
 	flip_y: bool,
 }
 
-r3d_webgl_build_program :: proc(pass: R3d_Pass) -> (program: gl.Program, ok: bool) {
+// The program of a shader text (the built-in one, or the GLSL of a custom shader) behind the shared prelude
+r3d_webgl_build_program :: proc(shader: string, outline: bool) -> (program: gl.Program, ok: bool) {
 	header := "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
-	outline := "#define R3D_OUTLINE\n" if pass == .Outline else ""
-	vertex := strings.concatenate({header, "#define R3D_VERTEX\n", outline, R3D_MESH_SHADER_WEBGL}, context.temp_allocator)
-	fragment := strings.concatenate({header, "#define R3D_FRAGMENT\n", outline, R3D_MESH_SHADER_WEBGL}, context.temp_allocator)
-	return gl.CreateProgramFromStrings({vertex}, {fragment})
+	defines := "#define R3D_OUTLINE\n" if outline else ""
+	vertex := strings.concatenate({header, "#define R3D_VERTEX\n", defines, R3D_COMMON_SHADER_WEBGL, shader}, context.temp_allocator)
+	fragment := strings.concatenate({header, "#define R3D_FRAGMENT\n", defines, R3D_COMMON_SHADER_WEBGL, shader}, context.temp_allocator)
+	program, ok = gl.CreateProgramFromStrings({vertex}, {fragment})
+
+	if !ok {
+		return
+	}
+
+	gl.UseProgram(program)
+	gl.Uniform1i(gl.GetUniformLocation(program, "instance_data"), 0)
+	gl.Uniform1i(gl.GetUniformLocation(program, "albedo_tex"), 1)
+	gl.Uniform1i(gl.GetUniformLocation(program, "ramp_tex"), 2)
+	gl.Uniform1i(gl.GetUniformLocation(program, "light_data"), 3)
+	gl.Uniform1i(gl.GetUniformLocation(program, "cluster_grid"), 4)
+	gl.Uniform1i(gl.GetUniformLocation(program, "light_indices"), 5)
+	gl.Uniform1i(gl.GetUniformLocation(program, "normal_tex"), 6)
+	gl.Uniform1i(gl.GetUniformLocation(program, "emissive_tex"), 7)
+	gl.Uniform1i(gl.GetUniformLocation(program, "occlusion_tex"), 8)
+	gl.Uniform1i(gl.GetUniformLocation(program, "metal_tex"), 9)
+	gl.UniformBlockBinding(program, gl.GetUniformBlockIndex(program, "Globals"), 0)
+	gl.UniformBlockBinding(program, gl.GetUniformBlockIndex(program, "Material"), 1)
+	gl.UseProgram(0)
+	return
+}
+
+r3d_webgl_create_shader :: proc(s: ^R3d_WebGL_State, source: R3d_Shader_Source) -> (R3d_Backend_Shader, bool) {
+	if len(source.glsl) == 0 {
+		log.error("This 3D backend compiles GLSL: R3d_Shader_Source.glsl is empty")
+		return {}, false
+	}
+
+	program, ok := r3d_webgl_build_program(source.glsl, false)
+
+	if !ok {
+		log.error("The custom 3D shader failed to build")
+		return {}, false
+	}
+
+	return {program = u32(program)}, true
+}
+
+r3d_webgl_destroy_shader :: proc(s: ^R3d_WebGL_State, shader: R3d_Backend_Shader) {
+	gl.DeleteProgram(gl.Program(shader.program))
 }
 
 r3d_webgl_init :: proc(s: ^R3d_WebGL_State, rb_state: ^Render_Backend_State, max_instances: int, allocator: runtime.Allocator) -> bool {
@@ -58,7 +102,7 @@ r3d_webgl_init :: proc(s: ^R3d_WebGL_State, rb_state: ^Render_Backend_State, max
 	s.max_instances = max_instances
 
 	for pass in R3d_Pass {
-		program, ok := r3d_webgl_build_program(pass)
+		program, ok := r3d_webgl_build_program(R3D_MESH_SHADER_WEBGL, pass == .Outline)
 
 		if !ok {
 			log.errorf("The 3D shader for pass %v failed to build", pass)
@@ -66,19 +110,6 @@ r3d_webgl_init :: proc(s: ^R3d_WebGL_State, rb_state: ^Render_Backend_State, max
 		}
 
 		s.programs[pass] = program
-		gl.UseProgram(program)
-		gl.Uniform1i(gl.GetUniformLocation(program, "instance_data"), 0)
-		gl.Uniform1i(gl.GetUniformLocation(program, "albedo_tex"), 1)
-		gl.Uniform1i(gl.GetUniformLocation(program, "ramp_tex"), 2)
-		gl.Uniform1i(gl.GetUniformLocation(program, "light_data"), 3)
-		gl.Uniform1i(gl.GetUniformLocation(program, "cluster_grid"), 4)
-		gl.Uniform1i(gl.GetUniformLocation(program, "light_indices"), 5)
-		gl.Uniform1i(gl.GetUniformLocation(program, "normal_tex"), 6)
-		gl.Uniform1i(gl.GetUniformLocation(program, "emissive_tex"), 7)
-		gl.Uniform1i(gl.GetUniformLocation(program, "occlusion_tex"), 8)
-		gl.Uniform1i(gl.GetUniformLocation(program, "metal_tex"), 9)
-		gl.UniformBlockBinding(program, gl.GetUniformBlockIndex(program, "Globals"), 0)
-		gl.UniformBlockBinding(program, gl.GetUniformBlockIndex(program, "Material"), 1)
 	}
 
 	gl.UseProgram(0)
@@ -285,6 +316,7 @@ r3d_webgl_draw :: proc(
 	s: ^R3d_WebGL_State,
 	mesh: R3d_Backend_Mesh,
 	pass: R3d_Pass,
+	shader: R3d_Backend_Shader,
 	material: ^R3d_Material_Constants,
 	albedo: Render_Backend_Texture,
 	ramp: Render_Backend_Texture,
@@ -354,7 +386,7 @@ r3d_webgl_draw :: proc(
 		gl.DepthMask(true)
 	}
 
-	gl.UseProgram(s.programs[pass])
+	gl.UseProgram(gl.Program(shader.program) if shader.program != 0 else s.programs[pass])
 	gl.BindVertexArray(gl.VertexArrayObject(mesh.vertex_array))
 	gl.DrawElementsInstanced(gl.TRIANGLES, mesh.index_count, gl.UNSIGNED_INT, 0, count)
 }
