@@ -217,8 +217,21 @@ VS_OUT vs_common(VS_IN v, bool outline) {
 	o.card_b = float4(0, 0, 0, 0);
 	o.card_w = float4(0, 0, 0, 0);
 
-	if (pipeline_params.w > 0.5) {
+	if (pipeline_params.w > 0.5 && pipeline_params.w < 1.5) {
 		card_setup(r0, r1, r2, fetch_instance(v.instance, 6), o);
+	} else if (pipeline_params.w > 1.5) {
+		// a mesh that a card takes over from: visibility 1 to limit / 1.08, 0 at limit
+		float4 params = fetch_instance(v.instance, 6);
+		float visibility = 1.0;
+
+		if (params.y > 0.0) {
+			float3 centre = float3(r0.w, r1.w + params.x, r2.w);
+			float dist = length(camera_position.xyz - centre);
+			float mesh_start = params.y / 1.08;
+			visibility = saturate((params.y - dist) / (params.y - mesh_start));
+		}
+
+		o.card_b = float4(0.0, 0.0, visibility, params.z);
 	}
 
 	return o;
@@ -344,7 +357,22 @@ float4 ps_card(VS_OUT i) : SV_Target {
 }
 
 float4 ps_main(VS_OUT i) : SV_Target {
-	if (pipeline_params.w > 0.5) return ps_card(i);
+	if (pipeline_params.w > 0.5 && pipeline_params.w < 1.5) return ps_card(i);
+
+	if (pipeline_params.w > 1.5) {
+		static const int bayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+		int2 pixel = int2(i.clip.xy);
+		int phase = int(i.card_b.w + 0.5);
+		int index = ((pixel.x + phase) & 3) + (((pixel.y + (phase >> 2)) & 3) * 4);
+
+		if (i.card_b.z <= (float(bayer[index]) + 0.5) / 16.0) discard;
+
+		float4 mesh_base = tint * i.instance_tint * i.color;
+		float3 mesh_n = normalize(i.normal);
+		float mesh_ambient = outline_params.y;
+		float mesh_shade = mesh_ambient + (1.0 - mesh_ambient) * max(dot(mesh_n, sun_direction.xyz), 0.0);
+		return float4(pow(pow(mesh_base.rgb, 2.2) * mesh_shade, 1.0 / 2.2), 1.0);
+	}
 
 	float4 base = tint * i.instance_tint;
 	int effect = int(i.tween.y + 0.5);
