@@ -2,8 +2,10 @@
 
 #ifdef R3D_VERTEX
 #define VARYING out
+#define FLAT_VARYING flat out
 #else
 #define VARYING in
+#define FLAT_VARYING flat in
 #endif
 
 layout(std140) uniform Globals {
@@ -62,6 +64,9 @@ VARYING vec4 v_color;
 VARYING vec4 v_instance_tint;
 VARYING vec2 v_tween;
 VARYING vec4 v_clip_info;
+FLAT_VARYING vec4 v_card_a;
+FLAT_VARYING vec4 v_card_b;
+FLAT_VARYING vec4 v_card_w;
 
 #ifdef R3D_VERTEX
 
@@ -122,6 +127,54 @@ vec3 wind_offset(vec3 world, float local_y, float phase) {
 	return wind.xyz * (w * bend);
 }
 
+// Impostor cards (pipeline_params.w): the views a card reads and how visible it is, found once per instance from the viewer in the plant's frame. Instance texel 6 is
+// (turn, hand over distance, dither phase, 0); normal_params is not used here, rim_params.zw is the grid of the atlas.
+void card_setup(vec4 r0, vec4 r1, vec4 r2, vec4 params) {
+	vec3 right = vec3(r0.x, r1.x, r2.x);
+	vec3 up = vec3(r0.y, r1.y, r2.y);
+	vec3 centre = vec3(r0.w, r1.w, r2.w);
+	vec2 grid = rim_params.zw;
+	float turn = params.x;
+	float visibility = 1.0;
+
+	if (params.y > 0.0) {
+		float reach = length(vec2(length(right), length(up)));
+		float mesh_start = params.y / 1.08;
+		float card_start = max(0.0, (mesh_start - reach) / 1.08);
+		float card_end = card_start * 1.08;
+		float dist = length(camera_position.xyz - centre);
+		visibility = card_end <= card_start ? (dist >= card_start ? 1.0 : 0.0) : clamp((dist - card_start) / (card_end - card_start), 0.0, 1.0);
+	}
+
+	vec3 d = normalize(camera_position.xyz - centre);
+	float c = cos(turn);
+	float s = sin(turn);
+	vec3 local_d = vec3(c * d.x - s * d.z, d.y, s * d.x + c * d.z);
+	float sum = abs(local_d.x) + max(local_d.y, 0.0) + abs(local_d.z);
+	vec2 p = sum < 1e-9 ? vec2(0.0) : vec2(local_d.x, local_d.z) / sum;
+	vec2 place = vec2(p.x + p.y, p.x - p.y);
+	vec2 at = (place * 0.5 + 0.5) * (grid - 1.0);
+	vec2 base = floor(at);
+	vec2 f = at - base;
+	vec2 a;
+	vec2 b;
+	vec2 k;
+	vec3 w;
+
+	if (f.x + f.y <= 1.0) {
+		a = base; b = base + vec2(1.0, 0.0); k = base + vec2(0.0, 1.0);
+		w = vec3(1.0 - f.x - f.y, f.x, f.y);
+	} else {
+		a = base + vec2(1.0, 0.0); b = base + vec2(0.0, 1.0); k = base + vec2(1.0, 1.0);
+		w = vec3(1.0 - f.y, 1.0 - f.x, f.x + f.y - 1.0);
+	}
+
+	vec2 top = grid - 1.0;
+	v_card_a = vec4(clamp(a, vec2(0.0), top), clamp(b, vec2(0.0), top));
+	v_card_b = vec4(clamp(k, vec2(0.0), top), visibility, params.z);
+	v_card_w = vec4(w, turn);
+}
+
 void main() {
 	vec4 r0 = fetch_instance(gl_InstanceID, 0);
 	vec4 r1 = fetch_instance(gl_InstanceID, 1);
@@ -162,6 +215,14 @@ void main() {
 	v_instance_tint = fetch_instance(gl_InstanceID, 3);
 	v_tween = vec2(tw, float(effect));
 	v_clip_info = vec4(clip.x, clip.y, clip.w, -(view * vec4(world, 1.0)).z);
+	v_card_a = vec4(0.0);
+	v_card_b = vec4(0.0);
+	v_card_w = vec4(0.0);
+
+	if (pipeline_params.w > 0.5) {
+		card_setup(r0, r1, r2, fetch_instance(gl_InstanceID, 6));
+	}
+
 	gl_Position = clip;
 }
 
@@ -254,7 +315,65 @@ vec3 cluster_lights(vec3 n, vec3 world) {
 	return total;
 }
 
+vec3 card_oct_decode(vec2 e) {
+	vec3 n = vec3(e.x, e.y, 1.0 - abs(e.x) - abs(e.y));
+
+	if (n.z < 0.0) {
+		n.xy = vec2((1.0 - abs(e.y)) * (e.x < 0.0 ? -1.0 : 1.0), (1.0 - abs(e.x)) * (e.y < 0.0 ? -1.0 : 1.0));
+	}
+
+	return normalize(n);
+}
+
+const int CARD_BAYER[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+
+// An impostor card: the three views of v_card_* blended in linear light, the coverage of one of them by interleaved gradient noise, lit by the sun and an ambient.
+void card_main() {
+	ivec2 pixel = ivec2(gl_FragCoord.xy);
+	int phase = int(v_card_b.w + 0.5);
+	int index = ((pixel.x + phase) & 3) + (((pixel.y + (phase >> 2)) & 3) * 4);
+
+	if (v_card_b.z <= (float(CARD_BAYER[index]) + 0.5) / 16.0) discard;
+
+	vec2 grid = rim_params.zw;
+	vec2 cells[3] = vec2[3](v_card_a.xy, v_card_a.zw, v_card_b.xy);
+	float w[3] = float[3](v_card_w.x, v_card_w.y, v_card_w.z);
+	float t = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+	int pick = t < w[0] ? 0 : (t < w[0] + w[1] ? 1 : 2);
+	vec3 lin = vec3(0.0);
+	vec3 n = vec3(0.0);
+	float alpha = 0.0;
+
+	for (int k = 0; k < 3; k++) {
+		vec2 st = (cells[k] + v_uv) / grid;
+		vec4 c = texture(albedo_tex, st);
+
+		if (k == pick) alpha = c.a;
+		if (w[k] <= 0.0) continue;
+
+		vec4 sf = texture(normal_tex, st);
+		lin += w[k] * pow(c.rgb, vec3(2.2));
+		n += w[k] * card_oct_decode(sf.rg * 2.0 - 1.0);
+	}
+
+	if (alpha < 0.5) discard;
+
+	n = normalize(n);
+	float turn = v_card_w.w;
+	float cs = cos(turn);
+	float sn = sin(turn);
+	vec3 world_n = vec3(cs * n.x + sn * n.z, n.y, -sn * n.x + cs * n.z);
+	float ambient = outline_params.y;
+	float shade = ambient + (1.0 - ambient) * max(dot(world_n, sun_direction.xyz), 0.0);
+	frag_color = vec4(pow(lin * shade, vec3(1.0 / 2.2)), 1.0);
+}
+
 void main() {
+	if (pipeline_params.w > 0.5) {
+		card_main();
+		return;
+	}
+
 	vec4 base = tint * v_instance_tint;
 	int effect = int(v_tween.y + 0.5);
 

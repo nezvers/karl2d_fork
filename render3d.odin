@@ -343,6 +343,12 @@ r3d_make_material_constants :: proc(m: R3d_Material) -> R3d_Material_Constants {
 		c.surface.w = m.roughness
 	}
 	c.pipeline = {1 if m.double_sided else 0, 1 if m.blend else 0, 1 if m.nearest else 0, 0}
+	if m.card_grid.x > 0 && m.card_grid.y > 0 {
+		c.pipeline.w = 1
+		c.rim_params.z = m.card_grid.x
+		c.rim_params.w = m.card_grid.y
+		c.outline_params.y = m.card_ambient
+	}
 	return c
 }
 
