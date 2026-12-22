@@ -45,6 +45,7 @@ R3d_D3D11_State :: struct {
 	instance_view: ^d3d11.IShaderResourceView,
 	sampler_point: ^d3d11.ISamplerState,
 	sampler_linear: ^d3d11.ISamplerState,
+	sampler_nearest: ^d3d11.ISamplerState,
 	white_texture: ^d3d11.ITexture2D,
 	white_view: ^d3d11.IShaderResourceView,
 	light_textures: [3]^d3d11.ITexture2D,
@@ -282,7 +283,15 @@ r3d_d3d11_init :: proc(s: ^R3d_D3D11_State, rb_state: ^Render_Backend_State, max
 	linear_desc.AddressU = .WRAP
 	linear_desc.AddressV = .WRAP
 
-	return d3d11_check(s.rb, device->CreateSamplerState(&linear_desc, &s.sampler_linear))
+	if !d3d11_check(s.rb, device->CreateSamplerState(&linear_desc, &s.sampler_linear)) {
+		return false
+	}
+
+	nearest_desc := point_desc
+	nearest_desc.AddressU = .WRAP
+	nearest_desc.AddressV = .WRAP
+
+	return d3d11_check(s.rb, device->CreateSamplerState(&nearest_desc, &s.sampler_nearest))
 }
 
 r3d_d3d11_shutdown :: proc(s: ^R3d_D3D11_State) {
@@ -312,6 +321,7 @@ r3d_d3d11_shutdown :: proc(s: ^R3d_D3D11_State) {
 	if s.white_texture != nil { s.white_texture->Release() }
 	if s.sampler_point != nil { s.sampler_point->Release() }
 	if s.sampler_linear != nil { s.sampler_linear->Release() }
+	if s.sampler_nearest != nil { s.sampler_nearest->Release() }
 }
 
 r3d_d3d11_create_mesh :: proc(s: ^R3d_D3D11_State, vertices: []R3d_Vertex, indices: []u32) -> (R3d_Backend_Mesh, bool) {
@@ -416,6 +426,7 @@ r3d_d3d11_begin_pass :: proc(s: ^R3d_D3D11_State, target: Render_Target_Handle, 
 	dc->PSSetShaderResources(3, 3, &s.light_views[0])
 	dc->VSSetSamplers(0, 1, &s.sampler_point)
 	dc->PSSetSamplers(1, 1, &s.sampler_linear)
+	dc->PSSetSamplers(2, 1, &s.sampler_nearest)
 }
 
 r3d_d3d11_end_pass :: proc(s: ^R3d_D3D11_State) {

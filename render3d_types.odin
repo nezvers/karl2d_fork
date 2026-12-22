@@ -73,6 +73,7 @@ R3d_Material :: struct {
 	metal_map: Texture,
 	double_sided: bool,
 	blend: bool,
+	nearest: bool,
 	toon_bands: f32,
 	toon_softness: f32,
 	toon_ramp_mix: f32,

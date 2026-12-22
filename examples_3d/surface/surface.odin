@@ -61,6 +61,7 @@ init :: proc() {
 	glow_material.emissive = {0.4, 1, 0.6}
 	glow_material.emissive_map = stripes({255, 255, 255, 255}, {20, 20, 20, 255}, false)
 	glow_material.occlusion_map = stripes({255, 255, 255, 255}, {40, 40, 40, 255}, true)
+	glow_material.nearest = true
 
 	metal_material = k2.r3d_material_default()
 	metal_material.tint = {1, 0.78, 0.34, 1}

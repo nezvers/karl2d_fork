@@ -39,6 +39,7 @@ R3d_WebGL_State :: struct {
 	light_textures: [3]gl.Texture,
 	sampler_point: gl.Sampler,
 	sampler_linear: gl.Sampler,
+	sampler_nearest: gl.Sampler,
 
 	flip_y: bool,
 }
@@ -122,6 +123,12 @@ r3d_webgl_init :: proc(s: ^R3d_WebGL_State, rb_state: ^Render_Backend_State, max
 	gl.SamplerParameteri(s.sampler_linear, gl.TEXTURE_WRAP_S, i32(gl.REPEAT))
 	gl.SamplerParameteri(s.sampler_linear, gl.TEXTURE_WRAP_T, i32(gl.REPEAT))
 
+	s.sampler_nearest = gl.CreateSampler()
+	gl.SamplerParameteri(s.sampler_nearest, gl.TEXTURE_MIN_FILTER, i32(gl.NEAREST))
+	gl.SamplerParameteri(s.sampler_nearest, gl.TEXTURE_MAG_FILTER, i32(gl.NEAREST))
+	gl.SamplerParameteri(s.sampler_nearest, gl.TEXTURE_WRAP_S, i32(gl.REPEAT))
+	gl.SamplerParameteri(s.sampler_nearest, gl.TEXTURE_WRAP_T, i32(gl.REPEAT))
+
 	return true
 }
 
@@ -141,6 +148,7 @@ r3d_webgl_shutdown :: proc(s: ^R3d_WebGL_State) {
 
 	gl.DeleteSampler(s.sampler_point)
 	gl.DeleteSampler(s.sampler_linear)
+	gl.DeleteSampler(s.sampler_nearest)
 }
 
 r3d_webgl_create_mesh :: proc(s: ^R3d_WebGL_State, vertices: []R3d_Vertex, indices: []u32) -> (R3d_Backend_Mesh, bool) {
@@ -323,6 +331,13 @@ r3d_webgl_draw :: proc(
 		cull_back = !cull_back
 	}
 	gl.CullFace(gl.BACK if cull_back else gl.FRONT)
+
+	material_sampler := s.sampler_nearest if material.pipeline.z > 0.5 else s.sampler_linear
+	gl.BindSampler(gl.Enum(1), material_sampler)
+	gl.BindSampler(gl.Enum(6), material_sampler)
+	gl.BindSampler(gl.Enum(7), material_sampler)
+	gl.BindSampler(gl.Enum(8), material_sampler)
+	gl.BindSampler(gl.Enum(9), material_sampler)
 
 	if pass == .Main && material.pipeline.x > 0.5 {
 		gl.Disable(gl.CULL_FACE)
