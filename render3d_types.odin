@@ -91,6 +91,10 @@ R3d_Material :: struct {
 	cutout: f32,
 	wind_weight: f32,
 	wind_height: f32,
+	// impostor cards: grid columns and rows of an octahedral view atlas, 0 turns the mode off. `albedo` is the color atlas, `normal_map` the surface atlas (octahedral normal in rg), the
+	// instance params[2] are (turn, hand over distance, dither phase, 0) and the quad is a unit quad scaled by the instance transform. See render3d_shaders.
+	card_grid: [2]f32,
+	card_ambient: f32,
 }
 
 R3d_Globals :: struct #align(16) {
