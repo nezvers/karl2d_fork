@@ -95,6 +95,9 @@ R3d_Material :: struct {
 	// instance params[2] are (turn, hand over distance, dither phase, 0) and the quad is a unit quad scaled by the instance transform. See render3d_shaders.
 	card_grid: [2]f32,
 	card_ambient: f32,
+	// the mesh a card takes over from: fades out by a dither between limit/1.08 and limit (params[2] = (height of the card's centre above the instance origin, limit, phase, 0), the
+	// distance is camera to that centre) and is lit like a card (vertex color, sun, `card_ambient`), so the two meet without a jump. Needs `use_vertex_color`.
+	mesh_dither: bool,
 }
 
 R3d_Globals :: struct #align(16) {

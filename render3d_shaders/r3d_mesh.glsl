@@ -219,8 +219,21 @@ void main() {
 	v_card_b = vec4(0.0);
 	v_card_w = vec4(0.0);
 
-	if (pipeline_params.w > 0.5) {
+	if (pipeline_params.w > 0.5 && pipeline_params.w < 1.5) {
 		card_setup(r0, r1, r2, fetch_instance(gl_InstanceID, 6));
+	} else if (pipeline_params.w > 1.5) {
+		// a mesh that a card takes over from: visibility 1 to limit / 1.08, 0 at limit
+		vec4 params = fetch_instance(gl_InstanceID, 6);
+		float visibility = 1.0;
+
+		if (params.y > 0.0) {
+			vec3 centre = vec3(r0.w, r1.w + params.x, r2.w);
+			float dist = length(camera_position.xyz - centre);
+			float mesh_start = params.y / 1.08;
+			visibility = clamp((params.y - dist) / (params.y - mesh_start), 0.0, 1.0);
+		}
+
+		v_card_b = vec4(0.0, 0.0, visibility, params.z);
 	}
 
 	gl_Position = clip;
@@ -369,8 +382,23 @@ void card_main() {
 }
 
 void main() {
-	if (pipeline_params.w > 0.5) {
+	if (pipeline_params.w > 0.5 && pipeline_params.w < 1.5) {
 		card_main();
+		return;
+	}
+
+	if (pipeline_params.w > 1.5) {
+		ivec2 pixel = ivec2(gl_FragCoord.xy);
+		int phase = int(v_card_b.w + 0.5);
+		int index = ((pixel.x + phase) & 3) + (((pixel.y + (phase >> 2)) & 3) * 4);
+
+		if (v_card_b.z <= (float(CARD_BAYER[index]) + 0.5) / 16.0) discard;
+
+		vec4 mesh_base = tint * v_instance_tint * v_color;
+		vec3 mesh_n = normalize(v_normal);
+		float mesh_ambient = outline_params.y;
+		float mesh_shade = mesh_ambient + (1.0 - mesh_ambient) * max(dot(mesh_n, sun_direction.xyz), 0.0);
+		frag_color = vec4(pow(pow(mesh_base.rgb, vec3(2.2)) * mesh_shade, vec3(1.0 / 2.2)), 1.0);
 		return;
 	}
 

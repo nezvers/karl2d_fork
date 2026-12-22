@@ -348,6 +348,9 @@ r3d_make_material_constants :: proc(m: R3d_Material) -> R3d_Material_Constants {
 		c.rim_params.z = m.card_grid.x
 		c.rim_params.w = m.card_grid.y
 		c.outline_params.y = m.card_ambient
+	} else if m.mesh_dither {
+		c.pipeline.w = 2
+		c.outline_params.y = m.card_ambient
 	}
 	return c
 }
