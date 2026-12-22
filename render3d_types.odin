@@ -61,6 +61,8 @@ R3d_Material :: struct {
 	tint: [4]f32,
 	albedo: Texture,
 	ramp: Texture,
+	normal_map: Texture,
+	normal_scale: f32,
 	toon_bands: f32,
 	toon_softness: f32,
 	toon_ramp_mix: f32,
@@ -109,10 +111,11 @@ R3d_Material_Constants :: struct #align(16) {
 	outline_params: [4]f32,
 	flags: [4]f32,
 	wind: [4]f32,
+	normal: [4]f32,
 }
 
 #assert(size_of(R3d_Globals) % 16 == 0)
-#assert(size_of(R3d_Material_Constants) == 144)
+#assert(size_of(R3d_Material_Constants) == 160)
 
 R3d_Pass :: enum {
 	Main,

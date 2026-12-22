@@ -72,6 +72,7 @@ r3d_webgl_init :: proc(s: ^R3d_WebGL_State, rb_state: ^Render_Backend_State, max
 		gl.Uniform1i(gl.GetUniformLocation(program, "light_data"), 3)
 		gl.Uniform1i(gl.GetUniformLocation(program, "cluster_grid"), 4)
 		gl.Uniform1i(gl.GetUniformLocation(program, "light_indices"), 5)
+		gl.Uniform1i(gl.GetUniformLocation(program, "normal_tex"), 6)
 		gl.UniformBlockBinding(program, gl.GetUniformBlockIndex(program, "Globals"), 0)
 		gl.UniformBlockBinding(program, gl.GetUniformBlockIndex(program, "Material"), 1)
 	}
@@ -229,6 +230,7 @@ r3d_webgl_begin_pass :: proc(s: ^R3d_WebGL_State, target: Render_Target_Handle, 
 	gl.BindSampler(gl.Enum(0), s.sampler_point)
 	gl.BindSampler(gl.Enum(1), s.sampler_linear)
 	gl.BindSampler(gl.Enum(2), s.sampler_linear)
+	gl.BindSampler(gl.Enum(6), s.sampler_linear)
 
 	for i in 0 ..< 3 {
 		gl.ActiveTexture(gl.Enum(u32(gl.TEXTURE3) + u32(i)))
@@ -240,7 +242,7 @@ r3d_webgl_begin_pass :: proc(s: ^R3d_WebGL_State, target: Render_Target_Handle, 
 }
 
 r3d_webgl_end_pass :: proc(s: ^R3d_WebGL_State) {
-	for unit in 0 ..< 6 {
+	for unit in 0 ..< 7 {
 		gl.ActiveTexture(gl.Enum(u32(gl.TEXTURE0) + u32(unit)))
 		gl.BindTexture(gl.TEXTURE_2D, 0)
 		gl.BindSampler(gl.Enum(unit), 0)
@@ -272,6 +274,7 @@ r3d_webgl_draw :: proc(
 	material: ^R3d_Material_Constants,
 	albedo: Render_Backend_Texture,
 	ramp: Render_Backend_Texture,
+	normal: Render_Backend_Texture,
 	instances: []R3d_Instance,
 ) {
 	count := min(len(instances), s.max_instances)
@@ -299,6 +302,8 @@ r3d_webgl_draw :: proc(
 	gl.BindTexture(gl.TEXTURE_2D, r3d_webgl_native_texture(s, albedo))
 	gl.ActiveTexture(gl.TEXTURE2)
 	gl.BindTexture(gl.TEXTURE_2D, r3d_webgl_native_texture(s, ramp))
+	gl.ActiveTexture(gl.TEXTURE6)
+	gl.BindTexture(gl.TEXTURE_2D, r3d_webgl_native_texture(s, normal))
 	gl.ActiveTexture(gl.TEXTURE0)
 
 	cull_back := pass == .Main

@@ -45,6 +45,7 @@ R3d_Backend_Interface :: struct #all_or_none {
 		material: ^R3d_Material_Constants,
 		albedo: Render_Backend_Texture,
 		ramp: Render_Backend_Texture,
+		normal: Render_Backend_Texture,
 		instances: []R3d_Instance,
 	),
 

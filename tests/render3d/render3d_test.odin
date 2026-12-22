@@ -255,7 +255,7 @@ test_mesh_append_transforms_and_offsets :: proc(t: ^testing.T) {
 
 @(test)
 test_material_wind_reaches_the_gpu_constants :: proc(t: ^testing.T) {
-	testing.expect_value(t, size_of(k2.R3d_Material_Constants), 144)
+	testing.expect_value(t, size_of(k2.R3d_Material_Constants), 160)
 	testing.expect_value(t, size_of(k2.R3d_Material_Constants) % 16, 0)
 	testing.expect_value(t, size_of(k2.R3d_Globals) % 16, 0)
 	material := k2.r3d_material_default()

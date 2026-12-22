@@ -35,6 +35,7 @@ layout(std140) uniform Material {
 	vec4 outline_params;
 	vec4 flags;
 	vec4 wind_material;
+	vec4 normal_params;
 };
 
 uniform sampler2D instance_data;
@@ -43,6 +44,7 @@ uniform sampler2D ramp_tex;
 uniform sampler2D light_data;
 uniform sampler2D cluster_grid;
 uniform sampler2D light_indices;
+uniform sampler2D normal_tex;
 
 #define INSTANCES_PER_ROW 128
 #define INSTANCE_TEXELS 8
@@ -272,6 +274,33 @@ void main() {
 		color = base.rgb;
 	} else {
 		vec3 n = normalize(v_normal);
+
+		if (normal_params.x > 0.5) {
+			vec3 dp1 = dFdx(v_world_pos);
+			vec3 dp2 = dFdy(v_world_pos);
+			vec2 duv1 = dFdx(v_uv);
+			vec2 duv2 = dFdy(v_uv);
+			float det = duv1.x * duv2.y - duv2.x * duv1.y;
+			vec3 tangent = (dp1 * duv2.y - dp2 * duv1.y) / (abs(det) > 1e-20 ? det : 1.0);
+			vec3 bitangent_ref = -(dp2 * duv1.x - dp1 * duv2.x) / (abs(det) > 1e-20 ? det : 1.0);
+
+			if (abs(det) > 1e-20 && dot(tangent, tangent) > 1e-20) {
+				vec3 t = normalize(tangent - n * dot(n, tangent));
+				vec3 b = cross(n, t);
+
+				if (dot(b, bitangent_ref) < 0.0) {
+					b = -b;
+				}
+
+				vec3 local = texture(normal_tex, v_uv).rgb * 2.0 - 1.0;
+				vec3 bent = t * (local.x * normal_params.y) + b * (local.y * normal_params.y) + n * local.z;
+
+				if (dot(bent, bent) > 1e-12) {
+					n = normalize(bent);
+				}
+			}
+		}
+
 		vec3 view_vec = camera_position.xyz - v_world_pos;
 		float dist = length(view_vec);
 		vec3 v = view_vec / max(dist, 0.0001);

@@ -390,9 +390,9 @@ r3d_d3d11_begin_pass :: proc(s: ^R3d_D3D11_State, target: Render_Target_Handle, 
 
 r3d_d3d11_end_pass :: proc(s: ^R3d_D3D11_State) {
 	dc := s.rb.device_context
-	no_views := [5]^d3d11.IShaderResourceView{}
+	no_views := [6]^d3d11.IShaderResourceView{}
 	dc->VSSetShaderResources(0, 1, &no_views[0])
-	dc->PSSetShaderResources(1, 5, &no_views[0])
+	dc->PSSetShaderResources(1, 6, &no_views[0])
 	dc->OMSetRenderTargets(0, nil, nil)
 	d3d11_log_messages(s.rb)
 }
@@ -412,6 +412,7 @@ r3d_d3d11_draw :: proc(
 	material: ^R3d_Material_Constants,
 	albedo: Render_Backend_Texture,
 	ramp: Render_Backend_Texture,
+	normal: Render_Backend_Texture,
 	instances: []R3d_Instance,
 ) {
 	dc := s.rb.device_context
@@ -446,6 +447,8 @@ r3d_d3d11_draw :: proc(
 		r3d_d3d11_native_view(s, ramp),
 	}
 	dc->PSSetShaderResources(1, 2, &views[0])
+	normal_view := r3d_d3d11_native_view(s, normal)
+	dc->PSSetShaderResources(6, 1, &normal_view)
 
 	rasterizer_index := 0 if pass == .Main else 1
 

@@ -65,6 +65,7 @@ r3d_nil_draw :: proc(
 	material: ^R3d_Material_Constants,
 	albedo: Render_Backend_Texture,
 	ramp: Render_Backend_Texture,
+	normal: Render_Backend_Texture,
 	instances: []R3d_Instance,
 ) {
 	s.draws[pass] += 1
