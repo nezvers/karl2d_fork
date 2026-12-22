@@ -20,7 +20,7 @@ import "core:strings"
 import "core:testing"
 import "core:time"
 
-EXAMPLES := [?]string{"toon_scene", "foliage_wind", "lights", "surface"}
+EXAMPLES := [?]string{"toon_scene", "foliage_wind", "lights", "surface", "custom_shader"}
 
 TYPE_CHECKS := [?]struct {
 	label: string,

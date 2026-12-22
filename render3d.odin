@@ -18,6 +18,7 @@ R3d_State :: struct {
 	backend: R3d_Backend_Interface,
 	backend_state: ^R3d_Backend_State,
 	meshes: hm.Dynamic_Handle_Map(R3d_Mesh_Object, R3d_Mesh),
+	shaders: hm.Dynamic_Handle_Map(R3d_Shader_Object, R3d_Shader),
 	max_instances: int,
 	in_scene: bool,
 	stats: R3d_Stats,
@@ -48,6 +49,7 @@ r3d_init :: proc(max_instances := R3D_DEFAULT_MAX_INSTANCES, allocator := contex
 	r3d.max_instances = max(max_instances, R3D_INSTANCES_PER_ROW)
 	r3d.light_textures = new(R3d_Light_Textures, allocator)
 	hm.dynamic_init(&r3d.meshes, allocator)
+	hm.dynamic_init(&r3d.shaders, allocator)
 
 	backend_state, state_err := mem_alloc_state(r3d.backend.state_type, allocator)
 
@@ -64,6 +66,7 @@ r3d_init :: proc(max_instances := R3D_DEFAULT_MAX_INSTANCES, allocator := contex
 		log.error("The 3D backend failed to initialize")
 		free(backend_state, allocator)
 		hm.dynamic_destroy(&r3d.meshes)
+		hm.dynamic_destroy(&r3d.shaders)
 		free(r3d, allocator)
 		r3d = nil
 		return false
@@ -81,9 +84,14 @@ r3d_shutdown :: proc() {
 		r3d.backend.destroy_mesh(r3d.backend_state, mesh.native)
 	}
 
+	for shader_iter := hm.iterator_make(&r3d.shaders); shader, _ in hm.iterate(&shader_iter) {
+		r3d.backend.destroy_shader(r3d.backend_state, shader.native)
+	}
+
 	r3d.backend.shutdown(r3d.backend_state)
 	free(r3d.backend_state, r3d.allocator)
 	hm.dynamic_destroy(&r3d.meshes)
+	hm.dynamic_destroy(&r3d.shaders)
 	allocator := r3d.allocator
 	free(r3d.light_textures, allocator)
 	free(r3d, allocator)
@@ -121,6 +129,32 @@ r3d_mesh_destroy :: proc(mesh: R3d_Mesh) {
 	if object := hm.get(&r3d.meshes, mesh); object != nil {
 		r3d.backend.destroy_mesh(r3d.backend_state, object.native)
 		hm.remove(&r3d.meshes, mesh)
+	}
+}
+
+// Builds a custom shader (see `R3d_Shader_Source` and RENDER3D.md). Call it after `r3d_init`; false when the source of this backend's family is missing or does not compile.
+r3d_shader_create :: proc(source: R3d_Shader_Source) -> (R3d_Shader, bool) {
+	native, ok := r3d.backend.create_shader(r3d.backend_state, source)
+
+	if !ok {
+		return {}, false
+	}
+
+	handle, add_err := hm.add(&r3d.shaders, R3d_Shader_Object{native = native})
+
+	if add_err != nil {
+		log.errorf("Failed creating shader. Error: %v", add_err)
+		r3d.backend.destroy_shader(r3d.backend_state, native)
+		return {}, false
+	}
+
+	return handle, true
+}
+
+r3d_shader_destroy :: proc(shader: R3d_Shader) {
+	if object := hm.get(&r3d.shaders, shader); object != nil {
+		r3d.backend.destroy_shader(r3d.backend_state, object.native)
+		hm.remove(&r3d.shaders, shader)
 	}
 }
 
@@ -199,6 +233,18 @@ r3d_draw :: proc(mesh: R3d_Mesh, material: R3d_Material, instances: []R3d_Instan
 
 	ks := r3d_karl2d_state()
 	constants := r3d_make_material_constants(material)
+	shader: R3d_Backend_Shader
+
+	if material.shader != {} {
+		custom := hm.get(&r3d.shaders, material.shader)
+
+		if custom == nil {
+			return
+		}
+
+		shader = custom.native
+	}
+
 	albedo, ramp: Render_Backend_Texture
 	maps: R3d_Backend_Maps
 
@@ -233,13 +279,13 @@ r3d_draw :: proc(mesh: R3d_Mesh, material: R3d_Material, instances: []R3d_Instan
 		chunk := rest[:count]
 		rest = rest[count:]
 
-		r3d.backend.draw(r3d.backend_state, object.native, .Main, &constants, albedo, ramp, maps, chunk)
+		r3d.backend.draw(r3d.backend_state, object.native, .Main, shader, &constants, albedo, ramp, maps, chunk)
 		r3d.stats.draw_calls += 1
 		r3d.stats.instances += count
 		r3d.stats.triangles += object.native.index_count / 3 * count
 
-		if material.outline_width > 0 {
-			r3d.backend.draw(r3d.backend_state, object.native, .Outline, &constants, albedo, ramp, maps, chunk)
+		if material.outline_width > 0 && material.shader == {} {
+			r3d.backend.draw(r3d.backend_state, object.native, .Outline, {}, &constants, albedo, ramp, maps, chunk)
 			r3d.stats.draw_calls += 1
 		}
 	}
@@ -343,15 +389,7 @@ r3d_make_material_constants :: proc(m: R3d_Material) -> R3d_Material_Constants {
 		c.surface.w = m.roughness
 	}
 	c.pipeline = {1 if m.double_sided else 0, 1 if m.blend else 0, 1 if m.nearest else 0, 0}
-	if m.card_grid.x > 0 && m.card_grid.y > 0 {
-		c.pipeline.w = 1
-		c.rim_params.z = m.card_grid.x
-		c.rim_params.w = m.card_grid.y
-		c.outline_params.y = m.card_ambient
-	} else if m.mesh_dither {
-		c.pipeline.w = 2
-		c.outline_params.y = m.card_ambient
-	}
+	c.user = m.user
 	return c
 }
 

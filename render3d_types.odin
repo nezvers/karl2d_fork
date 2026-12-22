@@ -8,6 +8,17 @@ R3D_DEFAULT_MAX_INSTANCES :: 16384
 
 R3d_Mesh :: distinct Handle
 
+// A custom shader (`r3d_shader_create`), one for several materials. A material without one (the zero handle) uses the built-in toon shader.
+R3d_Shader :: distinct Handle
+
+// The source of a custom shader for each backend family: `glsl` for the GL and WebGL2 backends, `hlsl` for D3D11. A backend compiles the source of its family behind the shared prelude
+// (`render3d_shaders/r3d_common.glsl`, `r3d_common_d3d11.hlsl`: uniform blocks, samplers, vertex input, instance helpers). The GLSL is one text for both stages (`#ifdef R3D_VERTEX` and
+// `#ifdef R3D_FRAGMENT`, each with its own `main`), the HLSL defines `vs_main` and `ps_main`. See RENDER3D.md, "Custom shaders".
+R3d_Shader_Source :: struct {
+	glsl: string,
+	hlsl: string,
+}
+
 R3d_Vertex :: struct {
 	position: Vec3,
 	normal: Vec3,
@@ -91,13 +102,9 @@ R3d_Material :: struct {
 	cutout: f32,
 	wind_weight: f32,
 	wind_height: f32,
-	// impostor cards: grid columns and rows of an octahedral view atlas, 0 turns the mode off. `albedo` is the color atlas, `normal_map` the surface atlas (octahedral normal in rg), the
-	// instance params[2] are (turn, hand over distance, dither phase, 0) and the quad is a unit quad scaled by the instance transform. See render3d_shaders.
-	card_grid: [2]f32,
-	card_ambient: f32,
-	// the mesh a card takes over from: fades out by a dither between limit/1.08 and limit (params[2] = (height of the card's centre above the instance origin, limit, phase, 0), the
-	// distance is camera to that centre) and is lit like a card (vertex color, sun, `card_ambient`), so the two meet without a jump. Reads the vertex color (`use_vertex_color`), the `albedo` texture times `tint` and the `cutout` alpha when set; `double_sided` turns the normal to the viewer.
-	mesh_dither: bool,
+	// a custom shader in place of the built-in one (it draws the main pass only, no outline) and four vec4 of its own, `material_user[4]` in the shader
+	shader: R3d_Shader,
+	user: [4][4]f32,
 }
 
 R3d_Globals :: struct #align(16) {
@@ -133,6 +140,7 @@ R3d_Material_Constants :: struct #align(16) {
 	emissive: [4]f32,
 	surface: [4]f32,
 	pipeline: [4]f32,
+	user: [4][4]f32,
 }
 
 R3d_Backend_Maps :: struct {
@@ -143,7 +151,7 @@ R3d_Backend_Maps :: struct {
 }
 
 #assert(size_of(R3d_Globals) % 16 == 0)
-#assert(size_of(R3d_Material_Constants) == 208)
+#assert(size_of(R3d_Material_Constants) == 272)
 
 R3d_Pass :: enum {
 	Main,
@@ -156,6 +164,18 @@ R3d_Backend_Mesh :: struct {
 	vertex_array: u32,
 	vertex_count: int,
 	index_count: int,
+}
+
+// What a backend keeps of a custom shader: GL programs are `program`, D3D11 stages are `vertex` and `pixel`. All zero is the built-in shader.
+R3d_Backend_Shader :: struct {
+	program: u32,
+	vertex: rawptr,
+	pixel: rawptr,
+}
+
+R3d_Shader_Object :: struct {
+	handle: R3d_Shader,
+	native: R3d_Backend_Shader,
 }
 
 R3d_Mesh_Object :: struct {

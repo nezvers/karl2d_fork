@@ -18,12 +18,15 @@ R3D_BACKEND_D3D11 :: R3d_Backend_Interface {
 	create_mesh = r3d_d3d11_create_mesh,
 	upload_lights = r3d_d3d11_upload_lights,
 	destroy_mesh = r3d_d3d11_destroy_mesh,
+	create_shader = r3d_d3d11_create_shader,
+	destroy_shader = r3d_d3d11_destroy_shader,
 	begin_pass = r3d_d3d11_begin_pass,
 	end_pass = r3d_d3d11_end_pass,
 	draw = r3d_d3d11_draw,
 	read_pixels = r3d_d3d11_read_pixels,
 }
 
+R3D_COMMON_SHADER_D3D11 :: #load("render3d_shaders/r3d_common_d3d11.hlsl")
 R3D_MESH_SHADER_D3D11 :: #load("render3d_shaders/r3d_mesh_d3d11.hlsl")
 
 R3d_D3D11_State :: struct {
@@ -71,6 +74,51 @@ r3d_d3d11_compile :: proc(source: []byte, entry: cstring, target: cstring) -> ^d
 	return blob
 }
 
+// The shared prelude followed by a shader text
+r3d_d3d11_source :: proc(shader: []byte) -> []byte {
+	source := make([]byte, len(R3D_COMMON_SHADER_D3D11) + len(shader), context.temp_allocator)
+	copy(source, R3D_COMMON_SHADER_D3D11)
+	copy(source[len(R3D_COMMON_SHADER_D3D11):], shader)
+	return source
+}
+
+r3d_d3d11_create_shader :: proc(s: ^R3d_D3D11_State, source: R3d_Shader_Source) -> (R3d_Backend_Shader, bool) {
+	if len(source.hlsl) == 0 {
+		log.error("This 3D backend compiles HLSL: R3d_Shader_Source.hlsl is empty")
+		return {}, false
+	}
+
+	text := r3d_d3d11_source(transmute([]byte)source.hlsl)
+	vs_blob := r3d_d3d11_compile(text, "vs_main", "vs_5_0")
+	ps_blob := r3d_d3d11_compile(text, "ps_main", "ps_5_0")
+	defer if vs_blob != nil { vs_blob->Release() }
+	defer if ps_blob != nil { ps_blob->Release() }
+
+	if vs_blob == nil || ps_blob == nil {
+		log.error("The custom 3D shader failed to build")
+		return {}, false
+	}
+
+	vertex: ^d3d11.IVertexShader
+	pixel: ^d3d11.IPixelShader
+
+	if !d3d11_check(s.rb, s.rb.device->CreateVertexShader(vs_blob->GetBufferPointer(), vs_blob->GetBufferSize(), nil, &vertex)) {
+		return {}, false
+	}
+
+	if !d3d11_check(s.rb, s.rb.device->CreatePixelShader(ps_blob->GetBufferPointer(), ps_blob->GetBufferSize(), nil, &pixel)) {
+		vertex->Release()
+		return {}, false
+	}
+
+	return {vertex = rawptr(vertex), pixel = rawptr(pixel)}, true
+}
+
+r3d_d3d11_destroy_shader :: proc(s: ^R3d_D3D11_State, shader: R3d_Backend_Shader) {
+	if shader.vertex != nil { (^d3d11.IVertexShader)(shader.vertex)->Release() }
+	if shader.pixel != nil { (^d3d11.IPixelShader)(shader.pixel)->Release() }
+}
+
 r3d_d3d11_init :: proc(s: ^R3d_D3D11_State, rb_state: ^Render_Backend_State, max_instances: int, allocator: runtime.Allocator) -> bool {
 	s.rb = (^D3D11_State)(rb_state)
 	s.allocator = allocator
@@ -84,9 +132,11 @@ r3d_d3d11_init :: proc(s: ^R3d_D3D11_State, rb_state: ^Render_Backend_State, max
 
 	layout_blob: ^d3d11.IBlob
 
+	builtin := r3d_d3d11_source(R3D_MESH_SHADER_D3D11)
+
 	for pass in R3d_Pass {
-		vs_blob := r3d_d3d11_compile(R3D_MESH_SHADER_D3D11, passes[pass].vs, "vs_5_0")
-		ps_blob := r3d_d3d11_compile(R3D_MESH_SHADER_D3D11, passes[pass].ps, "ps_5_0")
+		vs_blob := r3d_d3d11_compile(builtin, passes[pass].vs, "vs_5_0")
+		ps_blob := r3d_d3d11_compile(builtin, passes[pass].ps, "ps_5_0")
 
 		if vs_blob == nil || ps_blob == nil {
 			return false
@@ -450,6 +500,7 @@ r3d_d3d11_draw :: proc(
 	s: ^R3d_D3D11_State,
 	mesh: R3d_Backend_Mesh,
 	pass: R3d_Pass,
+	shader: R3d_Backend_Shader,
 	material: ^R3d_Material_Constants,
 	albedo: Render_Backend_Texture,
 	ramp: Render_Backend_Texture,
@@ -516,8 +567,13 @@ r3d_d3d11_draw :: proc(
 	}
 
 	dc->RSSetState(s.rasterizers[rasterizer_index])
-	dc->VSSetShader(s.vertex_shaders[pass], nil, 0)
-	dc->PSSetShader(s.pixel_shaders[pass], nil, 0)
+	if shader.vertex != nil {
+		dc->VSSetShader((^d3d11.IVertexShader)(shader.vertex), nil, 0)
+		dc->PSSetShader((^d3d11.IPixelShader)(shader.pixel), nil, 0)
+	} else {
+		dc->VSSetShader(s.vertex_shaders[pass], nil, 0)
+		dc->PSSetShader(s.pixel_shaders[pass], nil, 0)
+	}
 
 	stride := u32(size_of(R3d_Vertex))
 	offset: u32

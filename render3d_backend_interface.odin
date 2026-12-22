@@ -25,6 +25,11 @@ R3d_Backend_Interface :: struct #all_or_none {
 
 	destroy_mesh: proc(s: ^R3d_Backend_State, mesh: R3d_Backend_Mesh),
 
+	// a shader from the source of the backend's family; false and a log line when it does not build or the family has no source
+	create_shader: proc(s: ^R3d_Backend_State, source: R3d_Shader_Source) -> (R3d_Backend_Shader, bool),
+
+	destroy_shader: proc(s: ^R3d_Backend_State, shader: R3d_Backend_Shader),
+
 	upload_lights: proc(s: ^R3d_Backend_State, textures: ^R3d_Light_Textures),
 
 	begin_pass: proc(
@@ -42,6 +47,7 @@ R3d_Backend_Interface :: struct #all_or_none {
 		s: ^R3d_Backend_State,
 		mesh: R3d_Backend_Mesh,
 		pass: R3d_Pass,
+		shader: R3d_Backend_Shader,
 		material: ^R3d_Material_Constants,
 		albedo: Render_Backend_Texture,
 		ramp: Render_Backend_Texture,

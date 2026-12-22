@@ -1,0 +1,120 @@
+// RENDER3D: what every 3D shader of the layer shares, the built-in one (r3d_mesh.glsl) and the custom ones (`r3d_shader_create`): the macros, the uniform blocks, the samplers, the vertex attributes and the instance helpers. The backend prepends the version header and R3D_VERTEX or R3D_FRAGMENT (R3D_OUTLINE for the outline pass of the built-in one), then this file, then the shader.
+// Resource contract: block 0 Globals, block 1 Material (`material_user` is `R3d_Material.user`), unit 0 instance data (vertex stage), 1 albedo, 2 ramp, 3 to 5 lights, 6 normal map, 7 emissive, 8 occlusion, 9 metal. Instance texels 0-2 transform rows, 3 tint, 4 and 5 tween, 6 and 7 free for a custom shader.
+
+#ifdef R3D_VERTEX
+#define VARYING out
+#define FLAT_VARYING flat out
+#else
+#define VARYING in
+#define FLAT_VARYING flat in
+#endif
+
+layout(std140) uniform Globals {
+	mat4 view_proj;
+	mat4 view;
+	vec4 camera_position;
+	vec4 time;
+	vec4 viewport;
+	vec4 sun_direction;
+	vec4 sun_color;
+	vec4 ambient_sky;
+	vec4 ambient_ground;
+	vec4 fog_color;
+	vec4 fog_params;
+	vec4 wind;
+	vec4 wind_params;
+	vec4 lights;
+	vec4 cluster;
+	vec4 user[4];
+};
+
+layout(std140) uniform Material {
+	vec4 tint;
+	vec4 toon;
+	vec4 rim_color;
+	vec4 rim_params;
+	vec4 specular;
+	vec4 outline_color;
+	vec4 outline_params;
+	vec4 flags;
+	vec4 wind_material;
+	vec4 normal_params;
+	vec4 emissive_params;
+	vec4 surface_params;
+	vec4 pipeline_params;
+	vec4 material_user[4];
+};
+
+uniform sampler2D instance_data;
+uniform sampler2D albedo_tex;
+uniform sampler2D ramp_tex;
+uniform sampler2D light_data;
+uniform sampler2D cluster_grid;
+uniform sampler2D light_indices;
+uniform sampler2D normal_tex;
+uniform sampler2D emissive_tex;
+uniform sampler2D occlusion_tex;
+uniform sampler2D metal_tex;
+
+#define INSTANCES_PER_ROW 128
+#define INSTANCE_TEXELS 8
+
+#ifdef R3D_VERTEX
+
+layout(location = 0) in vec3 a_position;
+layout(location = 1) in vec3 a_normal;
+layout(location = 2) in vec2 a_uv;
+layout(location = 3) in vec4 a_color;
+layout(location = 4) in uvec4 a_joints;
+layout(location = 5) in vec4 a_weights;
+layout(location = 6) in vec4 a_outline_normal;
+
+vec4 fetch_instance(int instance, int k) {
+	int x = (instance % INSTANCES_PER_ROW) * INSTANCE_TEXELS + k;
+	int y = instance / INSTANCES_PER_ROW;
+	return texelFetch(instance_data, ivec2(x, y), 0);
+}
+
+vec3 transform_point(vec4 r0, vec4 r1, vec4 r2, vec3 p) {
+	return vec3(dot(r0.xyz, p) + r0.w, dot(r1.xyz, p) + r1.w, dot(r2.xyz, p) + r2.w);
+}
+
+vec3 transform_direction(vec4 r0, vec4 r1, vec4 r2, vec3 d) {
+	return vec3(dot(r0.xyz, d), dot(r1.xyz, d), dot(r2.xyz, d));
+}
+
+float ease(float t, int id) {
+	float x = clamp(t, 0.0, 1.0);
+	if (id == 1) return x * x;
+	if (id == 2) return 1.0 - (1.0 - x) * (1.0 - x);
+	if (id == 3) return x < 0.5 ? 2.0 * x * x : 1.0 - 2.0 * (1.0 - x) * (1.0 - x);
+	if (id == 4) {
+		float d = x - 1.0;
+		return 1.0 + 2.70158 * d * d * d + 1.70158 * d * d;
+	}
+	return x;
+}
+
+float tween_value(vec4 p0, vec4 p1) {
+	if (p0.w <= 0.0) return 1.0;
+	float u = (time.x - p0.z) / p0.w;
+	int loop_mode = int(p1.z + 0.5);
+	if (loop_mode == 0) {
+		u = clamp(u, 0.0, 1.0);
+	} else if (loop_mode == 1) {
+		u = fract(max(u, 0.0));
+	} else {
+		float m = fract(max(u, 0.0) * 0.5) * 2.0;
+		u = m < 1.0 ? m : 2.0 - m;
+	}
+	return mix(p0.x, p0.y, ease(u, int(p1.x + 0.5)));
+}
+
+vec3 wind_offset(vec3 world, float local_y, float phase) {
+	float bend = wind_material.x * pow(clamp(local_y / wind_material.y, 0.0, 1.0), 2.0);
+	if (bend <= 0.0) return vec3(0.0);
+	float t = time.x * wind.w;
+	float w = sin(t + dot(world.xz, wind.xz) * 0.6 + phase) + 0.5 * wind_params.x * sin(t * 2.3 + world.x * 0.9 + phase * 1.7);
+	return wind.xyz * (w * bend);
+}
+#endif
