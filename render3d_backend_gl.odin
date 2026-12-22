@@ -39,6 +39,7 @@ R3d_GL_State :: struct {
 	light_textures: [3]u32,
 	sampler_point: u32,
 	sampler_linear: u32,
+	sampler_nearest: u32,
 
 	flip_y: bool,
 }
@@ -122,6 +123,12 @@ r3d_gl_init :: proc(s: ^R3d_GL_State, rb_state: ^Render_Backend_State, max_insta
 	gl.SamplerParameteri(s.sampler_linear, gl.TEXTURE_WRAP_S, gl.REPEAT)
 	gl.SamplerParameteri(s.sampler_linear, gl.TEXTURE_WRAP_T, gl.REPEAT)
 
+	gl.GenSamplers(1, &s.sampler_nearest)
+	gl.SamplerParameteri(s.sampler_nearest, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+	gl.SamplerParameteri(s.sampler_nearest, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+	gl.SamplerParameteri(s.sampler_nearest, gl.TEXTURE_WRAP_S, gl.REPEAT)
+	gl.SamplerParameteri(s.sampler_nearest, gl.TEXTURE_WRAP_T, gl.REPEAT)
+
 	return true
 }
 
@@ -137,6 +144,7 @@ r3d_gl_shutdown :: proc(s: ^R3d_GL_State) {
 	gl.DeleteTextures(3, &s.light_textures[0])
 	gl.DeleteSamplers(1, &s.sampler_point)
 	gl.DeleteSamplers(1, &s.sampler_linear)
+	gl.DeleteSamplers(1, &s.sampler_nearest)
 }
 
 r3d_gl_create_mesh :: proc(s: ^R3d_GL_State, vertices: []R3d_Vertex, indices: []u32) -> (R3d_Backend_Mesh, bool) {
@@ -322,6 +330,13 @@ r3d_gl_draw :: proc(
 		cull_back = !cull_back
 	}
 	gl.CullFace(gl.BACK if cull_back else gl.FRONT)
+
+	material_sampler := s.sampler_nearest if material.pipeline.z > 0.5 else s.sampler_linear
+	gl.BindSampler(1, material_sampler)
+	gl.BindSampler(6, material_sampler)
+	gl.BindSampler(7, material_sampler)
+	gl.BindSampler(8, material_sampler)
+	gl.BindSampler(9, material_sampler)
 
 	if pass == .Main && material.pipeline.x > 0.5 {
 		gl.Disable(gl.CULL_FACE)

@@ -46,6 +46,9 @@ Texture2D occlusion_tex : register(t8);
 Texture2D metal_tex : register(t9);
 SamplerState point_smp : register(s0);
 SamplerState linear_smp : register(s1);
+SamplerState nearest_smp : register(s2);
+
+#define SAMPLE_MATERIAL(tex, uv) (pipeline_params.z > 0.5 ? tex.Sample(nearest_smp, uv) : tex.Sample(linear_smp, uv))
 
 #define INSTANCES_PER_ROW 128
 #define INSTANCE_TEXELS 8
@@ -236,7 +239,7 @@ float4 ps_main(VS_OUT i) : SV_Target {
 	int effect = int(i.tween.y + 0.5);
 
 	if (flags.x > 0.5) {
-		base *= albedo_tex.Sample(linear_smp, i.uv);
+		base *= SAMPLE_MATERIAL(albedo_tex, i.uv);
 	}
 
 	if (flags.y > 0.5) {
@@ -279,7 +282,7 @@ float4 ps_main(VS_OUT i) : SV_Target {
 					b = -b;
 				}
 
-				float3 local = normal_tex.Sample(linear_smp, i.uv).rgb * 2.0 - 1.0;
+				float3 local = SAMPLE_MATERIAL(normal_tex, i.uv).rgb * 2.0 - 1.0;
 				float3 bent = t * (local.x * normal_params.y) + b * (local.y * normal_params.y) + n * local.z;
 
 				if (dot(bent, bent) > 1e-12) {
@@ -298,7 +301,7 @@ float4 ps_main(VS_OUT i) : SV_Target {
 		float shade = lerp(toon.w, 1.0, lit);
 		float3 ambient = lerp(ambient_ground.rgb, ambient_sky.rgb, n.y * 0.5 + 0.5);
 		if (surface_params.x > 0.0) {
-			shade -= toon.w * surface_params.x * (1.0 - occlusion_tex.Sample(linear_smp, i.uv).r);
+			shade -= toon.w * surface_params.x * (1.0 - SAMPLE_MATERIAL(occlusion_tex, i.uv).r);
 		}
 
 		color = base.rgb * (ambient * (1.0 - 0.5 * lit) + sun_color.rgb * shade + cluster_lights(n, i.world_pos, i.clip_info));
@@ -308,7 +311,7 @@ float4 ps_main(VS_OUT i) : SV_Target {
 			float roughness = surface_params.w;
 
 			if (surface_params.y > 1.5) {
-				float3 mr = metal_tex.Sample(linear_smp, i.uv).rgb;
+				float3 mr = SAMPLE_MATERIAL(metal_tex, i.uv).rgb;
 				roughness *= mr.g;
 				metallic *= mr.b;
 			}
@@ -324,7 +327,7 @@ float4 ps_main(VS_OUT i) : SV_Target {
 		float3 emit = emissive_params.rgb;
 
 		if (emissive_params.a > 0.5) {
-			emit *= emissive_tex.Sample(linear_smp, i.uv).rgb;
+			emit *= SAMPLE_MATERIAL(emissive_tex, i.uv).rgb;
 		}
 
 		color += emit;
