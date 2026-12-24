@@ -52,7 +52,8 @@ R3d_Backend_Interface :: struct #all_or_none {
 		albedo: Render_Backend_Texture,
 		ramp: Render_Backend_Texture,
 		maps: R3d_Backend_Maps,
-		instances: []R3d_Instance,
+		instances: rawptr, // `count` instances of the shader's instance_texels (8 for the built-in one)
+		count: int,
 	),
 
 	read_pixels: proc(

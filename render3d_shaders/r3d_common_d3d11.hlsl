@@ -52,8 +52,11 @@ SamplerState nearest_smp : register(s2);
 
 #define SAMPLE_MATERIAL(tex, uv) (pipeline_params.z > 0.5 ? tex.Sample(nearest_smp, uv) : tex.Sample(linear_smp, uv))
 
-#define INSTANCES_PER_ROW 128
+// a custom shader of a smaller instance size gets INSTANCE_TEXELS defined by the backend before this file (R3d_Shader_Source.instance_texels)
+#ifndef INSTANCE_TEXELS
 #define INSTANCE_TEXELS 8
+#endif
+#define INSTANCES_PER_ROW (1024 / INSTANCE_TEXELS)
 
 struct VS_IN {
 	float3 position : POSITION;

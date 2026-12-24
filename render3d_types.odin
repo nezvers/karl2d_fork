@@ -17,6 +17,9 @@ R3d_Shader :: distinct Handle
 R3d_Shader_Source :: struct {
 	glsl: string,
 	hlsl: string,
+	// texels (16 bytes each) of one instance in the instance texture, 1 to 8; 0 = 8, the size of `R3d_Instance`. A shader that needs less sets it and is drawn with
+	// `r3d_draw_packed`: its prelude then has `INSTANCE_TEXELS` and `INSTANCES_PER_ROW` of that size.
+	instance_texels: int,
 }
 
 R3d_Vertex :: struct {
@@ -171,6 +174,7 @@ R3d_Backend_Shader :: struct {
 	program: u32,
 	vertex: rawptr,
 	pixel: rawptr,
+	instance_texels: int, // 0 = R3D_INSTANCE_TEXELS
 }
 
 R3d_Shader_Object :: struct {

@@ -56,8 +56,11 @@ uniform sampler2D emissive_tex;
 uniform sampler2D occlusion_tex;
 uniform sampler2D metal_tex;
 
-#define INSTANCES_PER_ROW 128
+// a custom shader of a smaller instance size gets INSTANCE_TEXELS defined by the backend before this file (R3d_Shader_Source.instance_texels)
+#ifndef INSTANCE_TEXELS
 #define INSTANCE_TEXELS 8
+#endif
+#define INSTANCES_PER_ROW (1024 / INSTANCE_TEXELS)
 
 #ifdef R3D_VERTEX
 

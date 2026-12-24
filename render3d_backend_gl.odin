@@ -48,9 +48,14 @@ R3d_GL_State :: struct {
 }
 
 // The program of a shader text (the built-in one, or the GLSL of a custom shader) behind the shared prelude
-r3d_gl_build_program :: proc(shader: string, outline: bool) -> (program: u32, ok: bool) {
+r3d_gl_build_program :: proc(shader: string, outline: bool, instance_texels: int = 0) -> (program: u32, ok: bool) {
 	header := "#version 330 core\n"
 	defines := "#define R3D_OUTLINE\n" if outline else ""
+
+	if instance_texels != 0 {
+		defines = strings.concatenate({defines, "#define INSTANCE_TEXELS ", string([]byte{byte('0' + instance_texels)}), "\n"}, context.temp_allocator)
+	}
+
 	vertex := strings.concatenate({header, "#define R3D_VERTEX\n", defines, R3D_COMMON_SHADER_GL, shader}, context.temp_allocator)
 	fragment := strings.concatenate({header, "#define R3D_FRAGMENT\n", defines, R3D_COMMON_SHADER_GL, shader}, context.temp_allocator)
 	program, ok = gl.load_shaders_source(vertex, fragment)
@@ -82,14 +87,14 @@ r3d_gl_create_shader :: proc(s: ^R3d_GL_State, source: R3d_Shader_Source) -> (R3
 		return {}, false
 	}
 
-	program, ok := r3d_gl_build_program(source.glsl, false)
+	program, ok := r3d_gl_build_program(source.glsl, false, source.instance_texels)
 
 	if !ok {
 		log.error("The custom 3D shader failed to build")
 		return {}, false
 	}
 
-	return {program = program}, true
+	return {program = program, instance_texels = source.instance_texels}, true
 }
 
 r3d_gl_destroy_shader :: proc(s: ^R3d_GL_State, shader: R3d_Backend_Shader) {
@@ -320,9 +325,12 @@ r3d_gl_draw :: proc(
 	albedo: Render_Backend_Texture,
 	ramp: Render_Backend_Texture,
 	maps: R3d_Backend_Maps,
-	instances: []R3d_Instance,
+	instances: rawptr,
+	count_in: int,
 ) {
-	count := min(len(instances), s.max_instances)
+	count := min(count_in, s.max_instances)
+	texels := shader.instance_texels if shader.instance_texels != 0 else R3D_INSTANCE_TEXELS
+	per_row := R3D_INSTANCE_ROW_TEXELS / texels
 
 	gl.BindBuffer(gl.UNIFORM_BUFFER, s.material_buffer)
 	gl.BufferData(gl.UNIFORM_BUFFER, size_of(R3d_Material_Constants), material, gl.DYNAMIC_DRAW)
@@ -332,15 +340,15 @@ r3d_gl_draw :: proc(
 	gl.ActiveTexture(gl.TEXTURE0)
 	gl.BindTexture(gl.TEXTURE_2D, s.instance_texture)
 
-	full_rows := count / R3D_INSTANCES_PER_ROW
-	rest := count % R3D_INSTANCES_PER_ROW
+	full_rows := count / per_row
+	rest := count % per_row
 
 	if full_rows > 0 {
-		gl.TexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, R3D_INSTANCE_ROW_TEXELS, i32(full_rows), gl.RGBA, gl.FLOAT, raw_data(instances))
+		gl.TexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, i32(per_row * texels), i32(full_rows), gl.RGBA, gl.FLOAT, instances)
 	}
 
 	if rest > 0 {
-		gl.TexSubImage2D(gl.TEXTURE_2D, 0, 0, i32(full_rows), i32(rest * R3D_INSTANCE_TEXELS), 1, gl.RGBA, gl.FLOAT, &instances[full_rows * R3D_INSTANCES_PER_ROW])
+		gl.TexSubImage2D(gl.TEXTURE_2D, 0, 0, i32(full_rows), i32(rest * texels), 1, gl.RGBA, gl.FLOAT, rawptr(uintptr(instances) + uintptr(full_rows * per_row * texels * 16)))
 	}
 
 	gl.ActiveTexture(gl.TEXTURE1)

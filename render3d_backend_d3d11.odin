@@ -75,10 +75,17 @@ r3d_d3d11_compile :: proc(source: []byte, entry: cstring, target: cstring) -> ^d
 }
 
 // The shared prelude followed by a shader text
-r3d_d3d11_source :: proc(shader: []byte) -> []byte {
-	source := make([]byte, len(R3D_COMMON_SHADER_D3D11) + len(shader), context.temp_allocator)
-	copy(source, R3D_COMMON_SHADER_D3D11)
-	copy(source[len(R3D_COMMON_SHADER_D3D11):], shader)
+r3d_d3d11_source :: proc(shader: []byte, instance_texels: int = 0) -> []byte {
+	// a custom shader of a smaller instance size: the prelude takes INSTANCE_TEXELS from this line (R3d_Shader_Source.instance_texels)
+	define: []byte
+	if instance_texels != 0 {
+		define = transmute([]byte)strings.concatenate({"#define INSTANCE_TEXELS ", string([]byte{byte('0' + instance_texels)}), "\n"}, context.temp_allocator)
+	}
+
+	source := make([]byte, len(define) + len(R3D_COMMON_SHADER_D3D11) + len(shader), context.temp_allocator)
+	copy(source, define)
+	copy(source[len(define):], R3D_COMMON_SHADER_D3D11)
+	copy(source[len(define) + len(R3D_COMMON_SHADER_D3D11):], shader)
 	return source
 }
 
@@ -88,7 +95,7 @@ r3d_d3d11_create_shader :: proc(s: ^R3d_D3D11_State, source: R3d_Shader_Source) 
 		return {}, false
 	}
 
-	text := r3d_d3d11_source(transmute([]byte)source.hlsl)
+	text := r3d_d3d11_source(transmute([]byte)source.hlsl, source.instance_texels)
 	vs_blob := r3d_d3d11_compile(text, "vs_main", "vs_5_0")
 	ps_blob := r3d_d3d11_compile(text, "ps_main", "ps_5_0")
 	defer if vs_blob != nil { vs_blob->Release() }
@@ -111,7 +118,7 @@ r3d_d3d11_create_shader :: proc(s: ^R3d_D3D11_State, source: R3d_Shader_Source) 
 		return {}, false
 	}
 
-	return {vertex = rawptr(vertex), pixel = rawptr(pixel)}, true
+	return {vertex = rawptr(vertex), pixel = rawptr(pixel), instance_texels = source.instance_texels}, true
 }
 
 r3d_d3d11_destroy_shader :: proc(s: ^R3d_D3D11_State, shader: R3d_Backend_Shader) {
@@ -505,10 +512,13 @@ r3d_d3d11_draw :: proc(
 	albedo: Render_Backend_Texture,
 	ramp: Render_Backend_Texture,
 	maps: R3d_Backend_Maps,
-	instances: []R3d_Instance,
+	instances: rawptr,
+	count_in: int,
 ) {
 	dc := s.rb.device_context
-	count := min(len(instances), s.max_instances)
+	count := min(count_in, s.max_instances)
+	texels := shader.instance_texels if shader.instance_texels != 0 else R3D_INSTANCE_TEXELS
+	per_row := R3D_INSTANCE_ROW_TEXELS / texels
 
 	r3d_d3d11_upload(s, s.material_buffer, material, size_of(R3d_Material_Constants))
 
@@ -518,20 +528,18 @@ r3d_d3d11_draw :: proc(
 		return
 	}
 
-	row_bytes := R3D_INSTANCES_PER_ROW * size_of(R3d_Instance)
 	remaining := count
 	row := 0
 
 	for remaining > 0 {
-		in_row := min(remaining, R3D_INSTANCES_PER_ROW)
+		in_row := min(remaining, per_row)
 		dst := rawptr(uintptr(mapped.pData) + uintptr(row) * uintptr(mapped.RowPitch))
-		src := rawptr(&instances[row * R3D_INSTANCES_PER_ROW])
-		runtime.mem_copy(dst, src, in_row * size_of(R3d_Instance))
+		src := rawptr(uintptr(instances) + uintptr(row * per_row * texels * 16))
+		runtime.mem_copy(dst, src, in_row * texels * 16)
 		remaining -= in_row
 		row += 1
 	}
 
-	_ = row_bytes
 	dc->Unmap(s.instance_texture, 0)
 
 	views := [2]^d3d11.IShaderResourceView {
