@@ -1,4 +1,4 @@
-// RENDER3D: material surface features: emissive color and map, occlusion map, metal and roughness, alpha blending and double sided parts. Screenshot mode (-define:R3D_SCREENSHOT=out.png -define:R3D_FRAMES=30) is for comparisons between backends.
+// RENDER3D: material surface features: emissive color and map, occlusion map, metal and roughness, alpha blending (alpha, premultiplied and additive panes of one glass) and double sided parts. Screenshot mode (-define:R3D_SCREENSHOT=out.png -define:R3D_FRAMES=30) is for comparisons between backends.
 package karl2d_surface_example
 
 import k2 "../.."
@@ -15,6 +15,8 @@ ground_material: k2.R3d_Material
 glow_material: k2.R3d_Material
 metal_material: k2.R3d_Material
 glass_material: k2.R3d_Material
+premultiplied_material: k2.R3d_Material
+additive_material: k2.R3d_Material
 back_material: k2.R3d_Material
 
 frame: int
@@ -75,6 +77,10 @@ init :: proc() {
 	glass_material.rim_color = {}
 	glass_material.blend = true
 	glass_material.double_sided = true
+	premultiplied_material = glass_material
+	premultiplied_material.blend_mode = .Premultiplied
+	additive_material = glass_material
+	additive_material.blend_mode = .Additive
 
 	back_material = k2.r3d_material_default()
 	back_material.tint = {0.9, 0.5, 0.2, 1}
@@ -115,8 +121,13 @@ step :: proc() -> bool {
 	back := linalg.quaternion_angle_axis(f32(3.14159), k2.Vec3{1, 0, 0}) * linalg.quaternion_angle_axis(f32(1.2), k2.Vec3{1, 0, 0})
 	one = {k2.r3d_instance({2.8, 1.4, 0}, back, {1, 1, 1})}
 	k2.r3d_draw(plane, back_material, one[:])
-	one = {k2.r3d_instance({0.4, 1, 2.2}, linalg.quaternion_angle_axis(f32(1.5707), k2.Vec3{1, 0, 0}), {1, 1, 1})}
+	pane := linalg.quaternion_angle_axis(f32(1.5707), k2.Vec3{1, 0, 0})
+	one = {k2.r3d_instance({0, 1, 2.2}, pane, {0.42, 1, 0.42})}
 	k2.r3d_draw(plane, glass_material, one[:])
+	one = {k2.r3d_instance({-2.6, 1, 2.2}, pane, {0.42, 1, 0.42})}
+	k2.r3d_draw(plane, premultiplied_material, one[:])
+	one = {k2.r3d_instance({2.6, 1, 2.2}, pane, {0.42, 1, 0.42})}
+	k2.r3d_draw(plane, additive_material, one[:])
 	k2.r3d_end_scene()
 
 	frame += 1

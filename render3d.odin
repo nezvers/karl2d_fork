@@ -501,7 +501,7 @@ r3d_make_material_constants :: proc(m: R3d_Material) -> R3d_Material_Constants {
 		c.surface.z = m.metallic
 		c.surface.w = m.roughness
 	}
-	c.pipeline = {1 if m.double_sided else 0, 1 if m.blend else 0, 1 if m.nearest else 0, 0}
+	c.pipeline = {1 if m.double_sided else 0, f32(int(m.blend_mode) + 1) if m.blend else 0, 1 if m.nearest else 0, 0}
 	c.user = m.user
 	return c
 }

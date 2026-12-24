@@ -12,6 +12,12 @@ R3d_Mesh :: distinct Handle
 R3d_Shader :: distinct Handle
 R3d_Instance_Buffer :: distinct Handle
 
+R3d_Blend_Mode :: enum u8 {
+	Alpha,
+	Premultiplied,
+	Additive,
+}
+
 // The source of a custom shader for each backend family: `glsl` for the GL and WebGL2 backends, `hlsl` for D3D11. A backend compiles the source of its family behind the shared prelude
 // (`render3d_shaders/r3d_common.glsl`, `r3d_common_d3d11.hlsl`: uniform blocks, samplers, vertex input, instance helpers). The GLSL is one text for both stages (`#ifdef R3D_VERTEX` and
 // `#ifdef R3D_FRAGMENT`, each with its own `main`), the HLSL defines `vs_main` and `ps_main`. See RENDER3D.md, "Custom shaders".
@@ -88,6 +94,7 @@ R3d_Material :: struct {
 	metal_map: Texture,
 	double_sided: bool,
 	blend: bool,
+	blend_mode: R3d_Blend_Mode,
 	nearest: bool,
 	toon_bands: f32,
 	toon_softness: f32,

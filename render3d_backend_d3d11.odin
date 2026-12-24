@@ -44,7 +44,7 @@ R3d_D3D11_State :: struct {
 	rasterizers: [3]^d3d11.IRasterizerState,
 	depth_state: ^d3d11.IDepthStencilState,
 	depth_state_blend: ^d3d11.IDepthStencilState,
-	blend_state: ^d3d11.IBlendState,
+	blend_states: [R3d_Blend_Mode]^d3d11.IBlendState,
 	globals_buffer: ^d3d11.IBuffer,
 	material_buffer: ^d3d11.IBuffer,
 	instance_texture: ^d3d11.ITexture2D,
@@ -217,23 +217,31 @@ r3d_d3d11_init :: proc(s: ^R3d_D3D11_State, rb_state: ^Render_Backend_State, max
 		return false
 	}
 
-	blend_desc := d3d11.BLEND_DESC {
-		RenderTarget = {
-			0 = {
-				BlendEnable = true,
-				SrcBlend = .SRC_ALPHA,
-				DestBlend = .INV_SRC_ALPHA,
-				BlendOp = .ADD,
-				SrcBlendAlpha = .ZERO,
-				DestBlendAlpha = .ONE,
-				BlendOpAlpha = .ADD,
-				RenderTargetWriteMask = u8(transmute(u32)d3d11.COLOR_WRITE_ENABLE_ALL),
-			},
-		},
+	blend_factors := [R3d_Blend_Mode][2]d3d11.BLEND {
+		.Alpha = {.SRC_ALPHA, .INV_SRC_ALPHA},
+		.Premultiplied = {.ONE, .INV_SRC_ALPHA},
+		.Additive = {.SRC_ALPHA, .ONE},
 	}
 
-	if !d3d11_check(s.rb, device->CreateBlendState(&blend_desc, &s.blend_state)) {
-		return false
+	for factors, mode in blend_factors {
+		blend_desc := d3d11.BLEND_DESC {
+			RenderTarget = {
+				0 = {
+					BlendEnable = true,
+					SrcBlend = factors[0],
+					DestBlend = factors[1],
+					BlendOp = .ADD,
+					SrcBlendAlpha = .ZERO,
+					DestBlendAlpha = .ONE,
+					BlendOpAlpha = .ADD,
+					RenderTargetWriteMask = u8(transmute(u32)d3d11.COLOR_WRITE_ENABLE_ALL),
+				},
+			},
+		}
+
+		if !d3d11_check(s.rb, device->CreateBlendState(&blend_desc, &s.blend_states[mode])) {
+			return false
+		}
 	}
 
 	globals_desc := d3d11.BUFFER_DESC {
@@ -367,7 +375,9 @@ r3d_d3d11_shutdown :: proc(s: ^R3d_D3D11_State) {
 	if s.input_layout != nil { s.input_layout->Release() }
 	if s.depth_state != nil { s.depth_state->Release() }
 	if s.depth_state_blend != nil { s.depth_state_blend->Release() }
-	if s.blend_state != nil { s.blend_state->Release() }
+	for state in s.blend_states {
+		if state != nil { state->Release() }
+	}
 	if s.globals_buffer != nil { s.globals_buffer->Release() }
 	if s.material_buffer != nil { s.material_buffer->Release() }
 	if s.instance_view != nil { s.instance_view->Release() }
@@ -632,7 +642,8 @@ r3d_d3d11_draw :: proc(
 
 	if blended {
 		dc->OMSetDepthStencilState(s.depth_state_blend, 0)
-		dc->OMSetBlendState(s.blend_state, nil, ~u32(0))
+		mode := R3d_Blend_Mode(clamp(int(material.pipeline.y + 0.5) - 1, 0, len(R3d_Blend_Mode) - 1))
+		dc->OMSetBlendState(s.blend_states[mode], nil, ~u32(0))
 	} else {
 		dc->OMSetDepthStencilState(s.depth_state, 0)
 		dc->OMSetBlendState(nil, nil, ~u32(0))
