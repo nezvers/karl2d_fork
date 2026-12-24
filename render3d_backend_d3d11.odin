@@ -20,6 +20,9 @@ R3D_BACKEND_D3D11 :: R3d_Backend_Interface {
 	destroy_mesh = r3d_d3d11_destroy_mesh,
 	create_shader = r3d_d3d11_create_shader,
 	destroy_shader = r3d_d3d11_destroy_shader,
+	create_instance_buffer = r3d_d3d11_create_instance_buffer,
+	update_instance_buffer = r3d_d3d11_update_instance_buffer,
+	destroy_instance_buffer = r3d_d3d11_destroy_instance_buffer,
 	begin_pass = r3d_d3d11_begin_pass,
 	end_pass = r3d_d3d11_end_pass,
 	draw = r3d_d3d11_draw,
@@ -503,29 +506,68 @@ r3d_d3d11_native_view :: proc(s: ^R3d_D3D11_State, texture: Render_Backend_Textu
 	return s.white_view
 }
 
-r3d_d3d11_draw :: proc(
-	s: ^R3d_D3D11_State,
-	mesh: R3d_Backend_Mesh,
-	pass: R3d_Pass,
-	shader: R3d_Backend_Shader,
-	material: ^R3d_Material_Constants,
-	albedo: Render_Backend_Texture,
-	ramp: Render_Backend_Texture,
-	maps: R3d_Backend_Maps,
-	instances: rawptr,
-	count_in: int,
-) {
+r3d_d3d11_create_instance_buffer :: proc(s: ^R3d_D3D11_State, capacity: int, instance_texels: int) -> (R3d_Backend_Instance_Buffer, bool) {
+	per_row := R3D_INSTANCE_ROW_TEXELS / instance_texels
+	rows := (capacity + per_row - 1) / per_row
+	desc := d3d11.TEXTURE2D_DESC {
+		Width = R3D_INSTANCE_ROW_TEXELS,
+		Height = u32(rows),
+		MipLevels = 1,
+		ArraySize = 1,
+		Format = .R32G32B32A32_FLOAT,
+		SampleDesc = {Count = 1},
+		Usage = .DEFAULT,
+		BindFlags = {.SHADER_RESOURCE},
+	}
+	texture: ^d3d11.ITexture2D
+
+	if !d3d11_check(s.rb, s.rb.device->CreateTexture2D(&desc, nil, &texture)) {
+		return {}, false
+	}
+
+	view: ^d3d11.IShaderResourceView
+
+	if !d3d11_check(s.rb, s.rb.device->CreateShaderResourceView(texture, nil, &view)) {
+		texture->Release()
+		return {}, false
+	}
+
+	return {texture = texture, view = view, capacity = capacity, instance_texels = instance_texels}, true
+}
+
+r3d_d3d11_update_instance_buffer :: proc(s: ^R3d_D3D11_State, buffer: R3d_Backend_Instance_Buffer, first: int, data: rawptr, count: int) {
+	pieces, piece_count := r3d_instance_pieces(first, count, buffer.instance_texels)
+	row_pitch := u32((R3D_INSTANCE_ROW_TEXELS / buffer.instance_texels) * buffer.instance_texels * 16)
+
+	for piece in pieces[:piece_count] {
+		box := d3d11.BOX {
+			left = u32(piece.x),
+			top = u32(piece.y),
+			front = 0,
+			right = u32(piece.x + piece.width),
+			bottom = u32(piece.y + piece.height),
+			back = 1,
+		}
+		s.rb.device_context->UpdateSubresource((^d3d11.IResource)(buffer.texture), 0, &box, rawptr(uintptr(data) + uintptr(piece.offset)), row_pitch, 0)
+	}
+}
+
+r3d_d3d11_destroy_instance_buffer :: proc(s: ^R3d_D3D11_State, buffer: R3d_Backend_Instance_Buffer) {
+	if buffer.view != nil {
+		(^d3d11.IShaderResourceView)(buffer.view)->Release()
+	}
+
+	if buffer.texture != nil {
+		(^d3d11.ITexture2D)(buffer.texture)->Release()
+	}
+}
+
+r3d_d3d11_upload_instances :: proc(s: ^R3d_D3D11_State, instances: rawptr, count, texels, per_row: int) -> bool {
 	dc := s.rb.device_context
-	count := min(count_in, s.max_instances)
-	texels := shader.instance_texels if shader.instance_texels != 0 else R3D_INSTANCE_TEXELS
-	per_row := R3D_INSTANCE_ROW_TEXELS / texels
-
-	r3d_d3d11_upload(s, s.material_buffer, material, size_of(R3d_Material_Constants))
-
 	mapped: d3d11.MAPPED_SUBRESOURCE
 
 	if !d3d11_check(s.rb, dc->Map(s.instance_texture, 0, .WRITE_DISCARD, {}, &mapped)) {
-		return
+		return false
 	}
 
 	remaining := count
@@ -541,6 +583,36 @@ r3d_d3d11_draw :: proc(
 	}
 
 	dc->Unmap(s.instance_texture, 0)
+	dc->VSSetShaderResources(0, 1, &s.instance_view)
+	return true
+}
+
+r3d_d3d11_draw :: proc(
+	s: ^R3d_D3D11_State,
+	mesh: R3d_Backend_Mesh,
+	pass: R3d_Pass,
+	shader: R3d_Backend_Shader,
+	material: ^R3d_Material_Constants,
+	albedo: Render_Backend_Texture,
+	ramp: Render_Backend_Texture,
+	maps: R3d_Backend_Maps,
+	instances: rawptr,
+	count_in: int,
+	buffer: R3d_Backend_Instance_Buffer,
+) {
+	dc := s.rb.device_context
+	count := min(count_in, buffer.capacity if buffer.capacity > 0 else s.max_instances)
+	texels := shader.instance_texels if shader.instance_texels != 0 else R3D_INSTANCE_TEXELS
+	per_row := R3D_INSTANCE_ROW_TEXELS / texels
+
+	r3d_d3d11_upload(s, s.material_buffer, material, size_of(R3d_Material_Constants))
+
+	if buffer.capacity > 0 {
+		view := (^d3d11.IShaderResourceView)(buffer.view)
+		dc->VSSetShaderResources(0, 1, &view)
+	} else if !r3d_d3d11_upload_instances(s, instances, count, texels, per_row) {
+		return
+	}
 
 	views := [2]^d3d11.IShaderResourceView {
 		r3d_d3d11_native_view(s, albedo),

@@ -19,6 +19,9 @@ R3D_BACKEND_GL :: R3d_Backend_Interface {
 	destroy_mesh = r3d_gl_destroy_mesh,
 	create_shader = r3d_gl_create_shader,
 	destroy_shader = r3d_gl_destroy_shader,
+	create_instance_buffer = r3d_gl_create_instance_buffer,
+	update_instance_buffer = r3d_gl_update_instance_buffer,
+	destroy_instance_buffer = r3d_gl_destroy_instance_buffer,
 	begin_pass = r3d_gl_begin_pass,
 	end_pass = r3d_gl_end_pass,
 	draw = r3d_gl_draw,
@@ -99,6 +102,32 @@ r3d_gl_create_shader :: proc(s: ^R3d_GL_State, source: R3d_Shader_Source) -> (R3
 
 r3d_gl_destroy_shader :: proc(s: ^R3d_GL_State, shader: R3d_Backend_Shader) {
 	gl.DeleteProgram(shader.program)
+}
+
+r3d_gl_create_instance_buffer :: proc(s: ^R3d_GL_State, capacity: int, instance_texels: int) -> (R3d_Backend_Instance_Buffer, bool) {
+	per_row := R3D_INSTANCE_ROW_TEXELS / instance_texels
+	rows := (capacity + per_row - 1) / per_row
+	texture: u32
+	gl.GenTextures(1, &texture)
+	gl.BindTexture(gl.TEXTURE_2D, texture)
+	gl.TexImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, R3D_INSTANCE_ROW_TEXELS, i32(rows), 0, gl.RGBA, gl.FLOAT, nil)
+	gl.BindTexture(gl.TEXTURE_2D, 0)
+	return {gl_texture = u32(texture), capacity = capacity, instance_texels = instance_texels}, true
+}
+
+r3d_gl_update_instance_buffer :: proc(s: ^R3d_GL_State, buffer: R3d_Backend_Instance_Buffer, first: int, data: rawptr, count: int) {
+	pieces, piece_count := r3d_instance_pieces(first, count, buffer.instance_texels)
+	gl.ActiveTexture(gl.TEXTURE0)
+	gl.BindTexture(gl.TEXTURE_2D, buffer.gl_texture)
+
+	for piece in pieces[:piece_count] {
+		gl.TexSubImage2D(gl.TEXTURE_2D, 0, i32(piece.x), i32(piece.y), i32(piece.width), i32(piece.height), gl.RGBA, gl.FLOAT, rawptr(uintptr(data) + uintptr(piece.offset)))
+	}
+}
+
+r3d_gl_destroy_instance_buffer :: proc(s: ^R3d_GL_State, buffer: R3d_Backend_Instance_Buffer) {
+	texture := buffer.gl_texture
+	gl.DeleteTextures(1, &texture)
 }
 
 r3d_gl_init :: proc(s: ^R3d_GL_State, rb_state: ^Render_Backend_State, max_instances: int, allocator: runtime.Allocator) -> bool {
@@ -327,8 +356,9 @@ r3d_gl_draw :: proc(
 	maps: R3d_Backend_Maps,
 	instances: rawptr,
 	count_in: int,
+	buffer: R3d_Backend_Instance_Buffer,
 ) {
-	count := min(count_in, s.max_instances)
+	count := min(count_in, buffer.capacity if buffer.capacity > 0 else s.max_instances)
 	texels := shader.instance_texels if shader.instance_texels != 0 else R3D_INSTANCE_TEXELS
 	per_row := R3D_INSTANCE_ROW_TEXELS / texels
 
@@ -338,10 +368,15 @@ r3d_gl_draw :: proc(
 	gl.BindBufferBase(gl.UNIFORM_BUFFER, 1, s.material_buffer)
 
 	gl.ActiveTexture(gl.TEXTURE0)
-	gl.BindTexture(gl.TEXTURE_2D, s.instance_texture)
 
-	full_rows := count / per_row
-	rest := count % per_row
+	if buffer.capacity > 0 {
+		gl.BindTexture(gl.TEXTURE_2D, buffer.gl_texture)
+	} else {
+		gl.BindTexture(gl.TEXTURE_2D, s.instance_texture)
+	}
+
+	full_rows := 0 if buffer.capacity > 0 else count / per_row
+	rest := 0 if buffer.capacity > 0 else count % per_row
 
 	if full_rows > 0 {
 		gl.TexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, i32(per_row * texels), i32(full_rows), gl.RGBA, gl.FLOAT, instances)

@@ -10,6 +10,7 @@ R3d_Mesh :: distinct Handle
 
 // A custom shader (`r3d_shader_create`), one for several materials. A material without one (the zero handle) uses the built-in toon shader.
 R3d_Shader :: distinct Handle
+R3d_Instance_Buffer :: distinct Handle
 
 // The source of a custom shader for each backend family: `glsl` for the GL and WebGL2 backends, `hlsl` for D3D11. A backend compiles the source of its family behind the shared prelude
 // (`render3d_shaders/r3d_common.glsl`, `r3d_common_d3d11.hlsl`: uniform blocks, samplers, vertex input, instance helpers). The GLSL is one text for both stages (`#ifdef R3D_VERTEX` and
@@ -175,6 +176,62 @@ R3d_Backend_Shader :: struct {
 	vertex: rawptr,
 	pixel: rawptr,
 	instance_texels: int, // 0 = R3D_INSTANCE_TEXELS
+}
+
+R3d_Backend_Instance_Buffer :: struct {
+	texture: rawptr,
+	view: rawptr,
+	gl_texture: u32,
+	capacity: int,
+	instance_texels: int,
+}
+
+R3d_Instance_Buffer_Object :: struct {
+	handle: R3d_Instance_Buffer,
+	native: R3d_Backend_Instance_Buffer,
+}
+
+R3d_Instance_Piece :: struct {
+	x: int,
+	y: int,
+	width: int,
+	height: int,
+	offset: int,
+}
+
+R3D_INSTANCE_BUFFER_MAX_ROWS :: 16384
+
+r3d_instance_pieces :: proc(first, count, instance_texels: int) -> (pieces: [3]R3d_Instance_Piece, piece_count: int) {
+	per_row := R3D_INSTANCE_ROW_TEXELS / instance_texels
+	stride := instance_texels * 16
+	at := first
+	remaining := count
+	offset := 0
+
+	if remaining > 0 && at % per_row != 0 {
+		in_row := min(remaining, per_row - at % per_row)
+		pieces[piece_count] = {x = (at % per_row) * instance_texels, y = at / per_row, width = in_row * instance_texels, height = 1, offset = offset}
+		piece_count += 1
+		at += in_row
+		remaining -= in_row
+		offset += in_row * stride
+	}
+
+	if remaining >= per_row {
+		rows := remaining / per_row
+		pieces[piece_count] = {x = 0, y = at / per_row, width = per_row * instance_texels, height = rows, offset = offset}
+		piece_count += 1
+		at += rows * per_row
+		remaining -= rows * per_row
+		offset += rows * per_row * stride
+	}
+
+	if remaining > 0 {
+		pieces[piece_count] = {x = 0, y = at / per_row, width = remaining * instance_texels, height = 1, offset = offset}
+		piece_count += 1
+	}
+
+	return
 }
 
 R3d_Shader_Object :: struct {

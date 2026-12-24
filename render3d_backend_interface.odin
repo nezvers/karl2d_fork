@@ -30,6 +30,12 @@ R3d_Backend_Interface :: struct #all_or_none {
 
 	destroy_shader: proc(s: ^R3d_Backend_State, shader: R3d_Backend_Shader),
 
+	create_instance_buffer: proc(s: ^R3d_Backend_State, capacity: int, instance_texels: int) -> (R3d_Backend_Instance_Buffer, bool),
+
+	update_instance_buffer: proc(s: ^R3d_Backend_State, buffer: R3d_Backend_Instance_Buffer, first: int, data: rawptr, count: int),
+
+	destroy_instance_buffer: proc(s: ^R3d_Backend_State, buffer: R3d_Backend_Instance_Buffer),
+
 	upload_lights: proc(s: ^R3d_Backend_State, textures: ^R3d_Light_Textures),
 
 	begin_pass: proc(
@@ -54,6 +60,7 @@ R3d_Backend_Interface :: struct #all_or_none {
 		maps: R3d_Backend_Maps,
 		instances: rawptr, // `count` instances of the shader's instance_texels (8 for the built-in one)
 		count: int,
+		buffer: R3d_Backend_Instance_Buffer,
 	),
 
 	read_pixels: proc(

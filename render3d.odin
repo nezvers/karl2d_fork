@@ -19,6 +19,7 @@ R3d_State :: struct {
 	backend_state: ^R3d_Backend_State,
 	meshes: hm.Dynamic_Handle_Map(R3d_Mesh_Object, R3d_Mesh),
 	shaders: hm.Dynamic_Handle_Map(R3d_Shader_Object, R3d_Shader),
+	instance_buffers: hm.Dynamic_Handle_Map(R3d_Instance_Buffer_Object, R3d_Instance_Buffer),
 	max_instances: int,
 	in_scene: bool,
 	stats: R3d_Stats,
@@ -50,6 +51,7 @@ r3d_init :: proc(max_instances := R3D_DEFAULT_MAX_INSTANCES, allocator := contex
 	r3d.light_textures = new(R3d_Light_Textures, allocator)
 	hm.dynamic_init(&r3d.meshes, allocator)
 	hm.dynamic_init(&r3d.shaders, allocator)
+	hm.dynamic_init(&r3d.instance_buffers, allocator)
 
 	backend_state, state_err := mem_alloc_state(r3d.backend.state_type, allocator)
 
@@ -67,6 +69,7 @@ r3d_init :: proc(max_instances := R3D_DEFAULT_MAX_INSTANCES, allocator := contex
 		free(backend_state, allocator)
 		hm.dynamic_destroy(&r3d.meshes)
 		hm.dynamic_destroy(&r3d.shaders)
+		hm.dynamic_destroy(&r3d.instance_buffers)
 		free(r3d, allocator)
 		r3d = nil
 		return false
@@ -88,10 +91,15 @@ r3d_shutdown :: proc() {
 		r3d.backend.destroy_shader(r3d.backend_state, shader.native)
 	}
 
+	for buffer_iter := hm.iterator_make(&r3d.instance_buffers); buffer, _ in hm.iterate(&buffer_iter) {
+		r3d.backend.destroy_instance_buffer(r3d.backend_state, buffer.native)
+	}
+
 	r3d.backend.shutdown(r3d.backend_state)
 	free(r3d.backend_state, r3d.allocator)
 	hm.dynamic_destroy(&r3d.meshes)
 	hm.dynamic_destroy(&r3d.shaders)
+	hm.dynamic_destroy(&r3d.instance_buffers)
 	allocator := r3d.allocator
 	free(r3d.light_textures, allocator)
 	free(r3d, allocator)
@@ -160,6 +168,64 @@ r3d_shader_destroy :: proc(shader: R3d_Shader) {
 	if object := hm.get(&r3d.shaders, shader); object != nil {
 		r3d.backend.destroy_shader(r3d.backend_state, object.native)
 		hm.remove(&r3d.shaders, shader)
+	}
+}
+
+r3d_instance_buffer_create :: proc(capacity: int, instance_texels := R3D_INSTANCE_TEXELS) -> (R3d_Instance_Buffer, bool) {
+	if instance_texels < 1 || instance_texels > R3D_INSTANCE_TEXELS {
+		log.warnf("r3d_instance_buffer_create: instance_texels is %v, it has to be 1 to %v", instance_texels, R3D_INSTANCE_TEXELS)
+		return {}, false
+	}
+
+	per_row := R3D_INSTANCE_ROW_TEXELS / instance_texels
+	rows := (capacity + per_row - 1) / per_row
+
+	if capacity < 1 || rows > R3D_INSTANCE_BUFFER_MAX_ROWS {
+		log.warnf("r3d_instance_buffer_create: a capacity of %v instances of %v texels does not fit, at most %v", capacity, instance_texels, R3D_INSTANCE_BUFFER_MAX_ROWS * per_row)
+		return {}, false
+	}
+
+	native, ok := r3d.backend.create_instance_buffer(r3d.backend_state, capacity, instance_texels)
+
+	if !ok {
+		return {}, false
+	}
+
+	handle, add_err := hm.add(&r3d.instance_buffers, R3d_Instance_Buffer_Object{native = native})
+
+	if add_err != nil {
+		log.errorf("Failed creating instance buffer. Error: %v", add_err)
+		r3d.backend.destroy_instance_buffer(r3d.backend_state, native)
+		return {}, false
+	}
+
+	return handle, true
+}
+
+r3d_instance_buffer_update :: proc(buffer: R3d_Instance_Buffer, first: int, data: rawptr, count: int) {
+	object := hm.get(&r3d.instance_buffers, buffer)
+
+	if object == nil || count <= 0 {
+		return
+	}
+
+	assert(first >= 0 && first + count <= object.native.capacity, "r3d_instance_buffer_update past the capacity of the buffer")
+
+	if !r3d.in_scene {
+		draw_current_batch()
+	}
+
+	r3d.backend.update_instance_buffer(r3d.backend_state, object.native, first, data, count)
+
+	if !r3d.in_scene {
+		r3d_karl2d_state().draw_call_changes = DRAW_CALL_CHANGE_ALL
+	}
+}
+
+r3d_instance_buffer_destroy :: proc(buffer: R3d_Instance_Buffer) {
+	if object := hm.get(&r3d.instance_buffers, buffer); object != nil {
+		r3d.backend.destroy_instance_buffer(r3d.backend_state, object.native)
+		hm.remove(&r3d.instance_buffers, buffer)
 	}
 }
 
@@ -232,13 +298,23 @@ r3d_draw :: proc(mesh: R3d_Mesh, material: R3d_Material, instances: []R3d_Instan
 	r3d_draw_data(mesh, material, raw_data(instances), len(instances), R3D_INSTANCE_TEXELS)
 }
 
+r3d_draw_buffer :: proc(mesh: R3d_Mesh, material: R3d_Material, buffer: R3d_Instance_Buffer, count: int) {
+	object := hm.get(&r3d.instance_buffers, buffer)
+
+	if object == nil {
+		return
+	}
+
+	r3d_draw_data(mesh, material, nil, min(count, object.native.capacity), object.native.instance_texels, object.native)
+}
+
 // `r3d_draw` for a custom shader made with `R3d_Shader_Source.instance_texels` below 8: `data` holds `count` instances of `instance_texels` * 16 bytes each (the caller's own
 // struct, the layout is the shader's business). A material without that shader, or with one of another size, draws nothing.
 r3d_draw_packed :: proc(mesh: R3d_Mesh, material: R3d_Material, data: rawptr, count: int, instance_texels: int) {
 	r3d_draw_data(mesh, material, data, count, instance_texels)
 }
 
-r3d_draw_data :: proc(mesh: R3d_Mesh, material: R3d_Material, data: rawptr, total: int, instance_texels: int) {
+r3d_draw_data :: proc(mesh: R3d_Mesh, material: R3d_Material, data: rawptr, total: int, instance_texels: int, buffer: R3d_Backend_Instance_Buffer = {}) {
 	assert(r3d.in_scene, "r3d_draw outside r3d_begin_scene / r3d_end_scene")
 	object := hm.get(&r3d.meshes, mesh)
 
@@ -297,18 +373,32 @@ r3d_draw_data :: proc(mesh: R3d_Mesh, material: R3d_Material, data: rawptr, tota
 	stride := instance_texels * 16
 	done := 0
 
+	if buffer.capacity > 0 {
+		r3d.backend.draw(r3d.backend_state, object.native, .Main, shader, &constants, albedo, ramp, maps, nil, total, buffer)
+		r3d.stats.draw_calls += 1
+		r3d.stats.instances += total
+		r3d.stats.triangles += object.native.index_count / 3 * total
+
+		if material.outline_width > 0 && material.shader == {} {
+			r3d.backend.draw(r3d.backend_state, object.native, .Outline, {}, &constants, albedo, ramp, maps, nil, total, buffer)
+			r3d.stats.draw_calls += 1
+		}
+
+		return
+	}
+
 	for done < total {
 		count := min(total - done, r3d.max_instances)
 		chunk := rawptr(uintptr(data) + uintptr(done * stride))
 		done += count
 
-		r3d.backend.draw(r3d.backend_state, object.native, .Main, shader, &constants, albedo, ramp, maps, chunk, count)
+		r3d.backend.draw(r3d.backend_state, object.native, .Main, shader, &constants, albedo, ramp, maps, chunk, count, {})
 		r3d.stats.draw_calls += 1
 		r3d.stats.instances += count
 		r3d.stats.triangles += object.native.index_count / 3 * count
 
 		if material.outline_width > 0 && material.shader == {} {
-			r3d.backend.draw(r3d.backend_state, object.native, .Outline, {}, &constants, albedo, ramp, maps, chunk, count)
+			r3d.backend.draw(r3d.backend_state, object.native, .Outline, {}, &constants, albedo, ramp, maps, chunk, count, {})
 			r3d.stats.draw_calls += 1
 		}
 	}

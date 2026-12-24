@@ -454,5 +454,64 @@ test_a_custom_shader_is_created_drawn_with_user_values_and_destroyed :: proc(t: 
 	k2.r3d_draw(cube, material, {k2.r3d_instance({0, 0, 0})})
 	k2.r3d_end_scene()
 	testing.expect_value(t, k2.r3d_stats().draw_calls, 3)
+
+	_, refused := k2.r3d_instance_buffer_create(k2.R3D_INSTANCE_BUFFER_MAX_ROWS * (k2.R3D_INSTANCE_ROW_TEXELS / 5) + 1, 5)
+	testing.expect(t, !refused)
+	buffer, buffer_ok := k2.r3d_instance_buffer_create(len(packed), 5)
+	testing.expect(t, buffer_ok)
+	k2.r3d_instance_buffer_update(buffer, 0, &packed[0], len(packed))
+	k2.r3d_instance_buffer_update(buffer, 290, &packed[0], 10)
+	k2.r3d_begin_scene(camera, k2.r3d_environment_default())
+	k2.r3d_draw_buffer(cube, material, buffer, len(packed) + 50)
+	material.shader = {}
+	k2.r3d_draw_buffer(cube, material, buffer, 10)
+	k2.r3d_end_scene()
+	stats = k2.r3d_stats()
+	testing.expect_value(t, stats.draw_calls, 4)
+	testing.expect_value(t, stats.instances, 1 + 1 + 300 + 300)
+	k2.r3d_instance_buffer_destroy(buffer)
+	k2.r3d_begin_scene(camera, k2.r3d_environment_default())
+	material.shader = packed_shader
+	k2.r3d_draw_buffer(cube, material, buffer, 10)
+	k2.r3d_end_scene()
+	testing.expect_value(t, k2.r3d_stats().draw_calls, 4)
 	k2.r3d_shader_destroy(packed_shader)
+}
+
+@(test)
+test_instance_pieces_cover_a_range_row_by_row :: proc(t: ^testing.T) {
+	pieces, count := k2.r3d_instance_pieces(0, 340, 6)
+	testing.expect_value(t, count, 1)
+	testing.expect_value(t, pieces[0], k2.R3d_Instance_Piece{x = 0, y = 0, width = 1020, height = 2, offset = 0})
+
+	pieces, count = k2.r3d_instance_pieces(165, 200, 6)
+	testing.expect_value(t, count, 3)
+	testing.expect_value(t, pieces[0], k2.R3d_Instance_Piece{x = 990, y = 0, width = 30, height = 1, offset = 0})
+	testing.expect_value(t, pieces[1], k2.R3d_Instance_Piece{x = 0, y = 1, width = 1020, height = 1, offset = 5 * 96})
+	testing.expect_value(t, pieces[2], k2.R3d_Instance_Piece{x = 0, y = 2, width = 150, height = 1, offset = 175 * 96})
+
+	pieces, count = k2.r3d_instance_pieces(10, 5, 8)
+	testing.expect_value(t, count, 1)
+	testing.expect_value(t, pieces[0], k2.R3d_Instance_Piece{x = 80, y = 0, width = 40, height = 1, offset = 0})
+
+	_, count = k2.r3d_instance_pieces(7, 0, 8)
+	testing.expect_value(t, count, 0)
+
+	for texels in 1 ..= 8 {
+		per_row := k2.R3D_INSTANCE_ROW_TEXELS / texels
+		for first in ([]int{0, 1, per_row - 1, per_row, 3 * per_row + 7}) {
+			for n in ([]int{1, 2, per_row - 1, per_row, per_row + 1, 5 * per_row + 3}) {
+				parts, part_count := k2.r3d_instance_pieces(first, n, texels)
+				covered := 0
+				for part in parts[:part_count] {
+					testing.expect_value(t, part.offset, covered * texels * 16)
+					testing.expect_value(t, part.y * per_row + part.x / texels, first + covered)
+					testing.expect(t, part.x + part.width <= per_row * texels)
+					testing.expect(t, part.height == 1 || (part.x == 0 && part.width == per_row * texels))
+					covered += part.width / texels * part.height
+				}
+				testing.expect_value(t, covered, n)
+			}
+		}
+	}
 }

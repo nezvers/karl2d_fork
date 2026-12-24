@@ -12,6 +12,9 @@ R3D_BACKEND_NIL :: R3d_Backend_Interface {
 	destroy_mesh = r3d_nil_destroy_mesh,
 	create_shader = r3d_nil_create_shader,
 	destroy_shader = r3d_nil_destroy_shader,
+	create_instance_buffer = r3d_nil_create_instance_buffer,
+	update_instance_buffer = r3d_nil_update_instance_buffer,
+	destroy_instance_buffer = r3d_nil_destroy_instance_buffer,
 	upload_lights = r3d_nil_upload_lights,
 	begin_pass = r3d_nil_begin_pass,
 	end_pass = r3d_nil_end_pass,
@@ -31,6 +34,9 @@ R3d_Nil_State :: struct {
 	last_globals: R3d_Globals,
 	last_flip_y: bool,
 	light_uploads: int,
+	buffers_alive: int,
+	buffer_instances_written: int,
+	buffer_draws: int,
 }
 
 r3d_nil_init :: proc(s: ^R3d_Nil_State, rb_state: ^Render_Backend_State, max_instances: int, allocator: runtime.Allocator) -> bool {
@@ -71,6 +77,19 @@ r3d_nil_begin_pass :: proc(s: ^R3d_Nil_State, target: Render_Target_Handle, widt
 r3d_nil_end_pass :: proc(s: ^R3d_Nil_State) {
 }
 
+r3d_nil_create_instance_buffer :: proc(s: ^R3d_Nil_State, capacity: int, instance_texels: int) -> (R3d_Backend_Instance_Buffer, bool) {
+	s.buffers_alive += 1
+	return {capacity = capacity, instance_texels = instance_texels}, true
+}
+
+r3d_nil_update_instance_buffer :: proc(s: ^R3d_Nil_State, buffer: R3d_Backend_Instance_Buffer, first: int, data: rawptr, count: int) {
+	s.buffer_instances_written += count
+}
+
+r3d_nil_destroy_instance_buffer :: proc(s: ^R3d_Nil_State, buffer: R3d_Backend_Instance_Buffer) {
+	s.buffers_alive -= 1
+}
+
 r3d_nil_draw :: proc(
 	s: ^R3d_Nil_State,
 	mesh: R3d_Backend_Mesh,
@@ -82,8 +101,13 @@ r3d_nil_draw :: proc(
 	maps: R3d_Backend_Maps,
 	instances: rawptr,
 	count: int,
+	buffer: R3d_Backend_Instance_Buffer,
 ) {
 	s.draws[pass] += 1
+
+	if buffer.capacity > 0 {
+		s.buffer_draws += 1
+	}
 
 	if shader != {} {
 		s.custom_draws += 1
