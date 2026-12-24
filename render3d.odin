@@ -134,6 +134,11 @@ r3d_mesh_destroy :: proc(mesh: R3d_Mesh) {
 
 // Builds a custom shader (see `R3d_Shader_Source` and RENDER3D.md). Call it after `r3d_init`; false when the source of this backend's family is missing or does not compile.
 r3d_shader_create :: proc(source: R3d_Shader_Source) -> (R3d_Shader, bool) {
+	if source.instance_texels < 0 || source.instance_texels > R3D_INSTANCE_TEXELS {
+		log.warnf("R3d_Shader_Source.instance_texels is %v, it has to be 0 to %v", source.instance_texels, R3D_INSTANCE_TEXELS)
+		return {}, false
+	}
+
 	native, ok := r3d.backend.create_shader(r3d.backend_state, source)
 
 	if !ok {
@@ -224,10 +229,20 @@ r3d_end_scene :: proc() {
 }
 
 r3d_draw :: proc(mesh: R3d_Mesh, material: R3d_Material, instances: []R3d_Instance) {
+	r3d_draw_data(mesh, material, raw_data(instances), len(instances), R3D_INSTANCE_TEXELS)
+}
+
+// `r3d_draw` for a custom shader made with `R3d_Shader_Source.instance_texels` below 8: `data` holds `count` instances of `instance_texels` * 16 bytes each (the caller's own
+// struct, the layout is the shader's business). A material without that shader, or with one of another size, draws nothing.
+r3d_draw_packed :: proc(mesh: R3d_Mesh, material: R3d_Material, data: rawptr, count: int, instance_texels: int) {
+	r3d_draw_data(mesh, material, data, count, instance_texels)
+}
+
+r3d_draw_data :: proc(mesh: R3d_Mesh, material: R3d_Material, data: rawptr, total: int, instance_texels: int) {
 	assert(r3d.in_scene, "r3d_draw outside r3d_begin_scene / r3d_end_scene")
 	object := hm.get(&r3d.meshes, mesh)
 
-	if object == nil || len(instances) == 0 {
+	if object == nil || total == 0 {
 		return
 	}
 
@@ -243,6 +258,13 @@ r3d_draw :: proc(mesh: R3d_Mesh, material: R3d_Material, instances: []R3d_Instan
 		}
 
 		shader = custom.native
+	}
+
+	shader_texels := shader.instance_texels if shader.instance_texels != 0 else R3D_INSTANCE_TEXELS
+
+	if shader_texels != instance_texels {
+		log.warnf("r3d_draw: instances of %v texels given to a shader that takes %v", instance_texels, shader_texels)
+		return
 	}
 
 	albedo, ramp: Render_Backend_Texture
@@ -272,20 +294,21 @@ r3d_draw :: proc(mesh: R3d_Mesh, material: R3d_Material, instances: []R3d_Instan
 		maps.metal = tex.rb_texture
 	}
 
-	rest := instances
+	stride := instance_texels * 16
+	done := 0
 
-	for len(rest) > 0 {
-		count := min(len(rest), r3d.max_instances)
-		chunk := rest[:count]
-		rest = rest[count:]
+	for done < total {
+		count := min(total - done, r3d.max_instances)
+		chunk := rawptr(uintptr(data) + uintptr(done * stride))
+		done += count
 
-		r3d.backend.draw(r3d.backend_state, object.native, .Main, shader, &constants, albedo, ramp, maps, chunk)
+		r3d.backend.draw(r3d.backend_state, object.native, .Main, shader, &constants, albedo, ramp, maps, chunk, count)
 		r3d.stats.draw_calls += 1
 		r3d.stats.instances += count
 		r3d.stats.triangles += object.native.index_count / 3 * count
 
 		if material.outline_width > 0 && material.shader == {} {
-			r3d.backend.draw(r3d.backend_state, object.native, .Outline, {}, &constants, albedo, ramp, maps, chunk)
+			r3d.backend.draw(r3d.backend_state, object.native, .Outline, {}, &constants, albedo, ramp, maps, chunk, count)
 			r3d.stats.draw_calls += 1
 		}
 	}

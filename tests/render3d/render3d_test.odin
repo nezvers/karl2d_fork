@@ -439,4 +439,20 @@ test_a_custom_shader_is_created_drawn_with_user_values_and_destroyed :: proc(t: 
 	k2.r3d_draw(cube, material, {k2.r3d_instance({0, 0, 0})})
 	k2.r3d_end_scene()
 	testing.expect_value(t, k2.r3d_stats().draw_calls, 2)
+
+	// a shader with its own instance size (here in the same test: the layer is global state, two tests with a window would race)
+	_, too_big := k2.r3d_shader_create({glsl = "void main() {}", hlsl = "void vs_main() {}", instance_texels = 9})
+	testing.expect(t, !too_big, "an instance has at most 8 texels")
+	packed_shader, packed_ok := k2.r3d_shader_create({glsl = "void main() {}", hlsl = "void vs_main() {}", instance_texels = 5})
+	testing.expect(t, packed_ok)
+	material.shader = packed_shader
+	packed: [300][5][4]f32
+	k2.r3d_begin_scene(camera, k2.r3d_environment_default())
+	k2.r3d_draw_packed(cube, material, &packed[0], len(packed), 5)
+	// the wrong size for the shader, and a plain r3d_draw (8 texels) on a 5 texel shader: nothing is drawn
+	k2.r3d_draw_packed(cube, material, &packed[0], len(packed), 4)
+	k2.r3d_draw(cube, material, {k2.r3d_instance({0, 0, 0})})
+	k2.r3d_end_scene()
+	testing.expect_value(t, k2.r3d_stats().draw_calls, 3)
+	k2.r3d_shader_destroy(packed_shader)
 }

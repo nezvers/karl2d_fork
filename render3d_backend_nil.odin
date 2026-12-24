@@ -51,7 +51,7 @@ r3d_nil_destroy_mesh :: proc(s: ^R3d_Nil_State, mesh: R3d_Backend_Mesh) {
 
 r3d_nil_create_shader :: proc(s: ^R3d_Nil_State, source: R3d_Shader_Source) -> (R3d_Backend_Shader, bool) {
 	s.shaders_alive += 1
-	return {program = 1}, true
+	return {program = 1, instance_texels = source.instance_texels}, true
 }
 
 r3d_nil_destroy_shader :: proc(s: ^R3d_Nil_State, shader: R3d_Backend_Shader) {
@@ -80,7 +80,8 @@ r3d_nil_draw :: proc(
 	albedo: Render_Backend_Texture,
 	ramp: Render_Backend_Texture,
 	maps: R3d_Backend_Maps,
-	instances: []R3d_Instance,
+	instances: rawptr,
+	count: int,
 ) {
 	s.draws[pass] += 1
 
@@ -88,8 +89,8 @@ r3d_nil_draw :: proc(
 		s.custom_draws += 1
 	}
 
-	s.instances += len(instances)
-	s.triangles += mesh.index_count / 3 * len(instances)
+	s.instances += count
+	s.triangles += mesh.index_count / 3 * count
 }
 
 r3d_nil_read_pixels :: proc(s: ^R3d_Nil_State, target: Render_Target_Handle, width, height: int, out_rgba8: []u8) -> bool {
