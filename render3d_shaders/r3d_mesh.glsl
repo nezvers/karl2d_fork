@@ -259,7 +259,7 @@ void main() {
 		color += v_tween.x;
 	}
 
-	frag_color = vec4(color, base.a);
+	frag_color = pipeline_params.y > 1.5 && pipeline_params.y < 2.5 ? vec4(color * base.a, base.a) : vec4(color, base.a);
 }
 
 #endif

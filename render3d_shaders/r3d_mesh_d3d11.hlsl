@@ -238,7 +238,7 @@ float4 ps_main(VS_OUT i) : SV_Target {
 		color += i.tween.x;
 	}
 
-	return float4(color, base.a);
+	return pipeline_params.y > 1.5 && pipeline_params.y < 2.5 ? float4(color * base.a, base.a) : float4(color, base.a);
 }
 
 float4 ps_outline(VS_OUT i) : SV_Target {
