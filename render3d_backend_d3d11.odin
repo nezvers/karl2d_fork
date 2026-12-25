@@ -503,6 +503,7 @@ r3d_d3d11_end_pass :: proc(s: ^R3d_D3D11_State) {
 	dc := s.rb.device_context
 	no_views := [9]^d3d11.IShaderResourceView{}
 	dc->VSSetShaderResources(0, 1, &no_views[0])
+	dc->VSSetShaderResources(6, 4, &no_views[0])
 	dc->PSSetShaderResources(1, 9, &no_views[0])
 	dc->OMSetRenderTargets(0, nil, nil)
 	d3d11_log_messages(s.rb)
@@ -636,6 +637,7 @@ r3d_d3d11_draw :: proc(
 		r3d_d3d11_native_view(s, maps.metal),
 	}
 	dc->PSSetShaderResources(6, 4, &map_views[0])
+	dc->VSSetShaderResources(6, 4, &map_views[0])
 
 	rasterizer_index := 0 if pass == .Main else 1
 	blended := pass == .Main && material.pipeline.y > 0.5
