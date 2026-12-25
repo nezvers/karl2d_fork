@@ -11,7 +11,7 @@ with `RENDER3D:`. No upstream-owned file is edited: `git diff --stat odin_plug..
 | `render3d_types.odin` | `R3d_Vertex` (48 bytes: position, normal, uv, colour, joints, weights, outline normal), `R3d_Instance` (8 float4 = 128 bytes), `R3d_Camera`, `R3d_Environment`, `R3d_Material`, `R3d_Globals`/`R3d_Material_Constants` (GPU layouts, size asserted) |
 | `render3d_math.odin` | reverse-Z perspective/ortho for either backend clip range, look-at, TRS, instance helpers |
 | `render3d_mesh_builders.odin` | cube, plane, sphere, cylinder with smoothed outline normals |
-| `render3d.odin` | public API: `r3d_init/shutdown`, `r3d_mesh_create*`, `r3d_begin_scene/end_scene`, `r3d_draw`, `r3d_draw_one`, `r3d_read_pixels`, `r3d_timer_begin/end/read`, stats |
+| `render3d.odin` | public API: `r3d_init/shutdown`, `r3d_mesh_create*`, `r3d_begin_scene/end_scene`, `r3d_draw`, `r3d_draw_one`, `r3d_read_pixels`, `r3d_read_pixels_float`, `r3d_timer_begin/end/read`, stats |
 | `render3d_lights.odin` | clustered lights: 16x9x24 view clusters (tiles in x/y, logarithmic depth slices), `r3d_bin_lights` lists the lights per cluster (conservative: sphere bounds projected through the view-projection, camera-plane overlap covers the whole tile range), `r3d_pack_lights`; three RGBA32F data textures (lights, cluster offset/count, packed indices) read by the pixel shader; up to 1,024 point/spot lights, 96 per cluster |
 | `render3d_tween.odin` | per-instance tweens: `r3d_instance_tween` writes (from, to, start, duration, easing, effect, loop, phase) into the instance once; the shader evaluates it from the global time (effects: scale, fade, rise, flash); CPU mirror of the easing formulas |
 | `render3d_cull.odin` | frustum from the view-projection (both clip ranges), sphere tests, `r3d_cull_instances` into a caller slice with an optional distance limit |
@@ -79,7 +79,7 @@ Not done yet: shadows, runtime AO, GPU skinning, post-effect examples, more exam
 ## Render textures
 
 - A scene in a render texture lies as 2D drawing in the same texture does: the layer does not turn its projection (it did until 2026-12-25: on GL and WebGL 3D was upside down against 2D in the same texture, and the texture is marked `flip_y`, so `draw_texture` showed it upside down). GL keeps its own row order in the texture; Karl2D's draw turns it.
-- `r3d_read_pixels` hands the rows top first on every backend, the screen and render textures alike (GL and WebGL turn the rows of a render texture), and reads an RGBA8 texture as bytes (WebGL2 cannot read it as floats).
+- `r3d_read_pixels` hands the rows top first on every backend, the screen and render textures alike (GL and WebGL turn the rows of a render texture), and reads an RGBA8 texture as bytes (WebGL2 cannot read it as floats). `r3d_read_pixels_float` hands the floats of an `.RGBA_32_Float` render texture as they are, same row order (false for the screen and RGBA8 textures): a depth or other data written into a float target, which the byte reader would cut to 1/255.
 - `create_render_texture(width, height, mip_levels, format)` (ODIN_PLUG change): `.RGBA_32_Float` (default) or `.RGBA_8_Norm`.
 
 ## GPU timer

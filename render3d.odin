@@ -445,7 +445,28 @@ r3d_read_pixels :: proc(target: Render_Texture, allocator := context.allocator) 
 	}
 
 	pixels = make([]u8, width * height * 4, allocator)
-	ok = r3d.backend.read_pixels(r3d.backend_state, target.render_target, width, height, format, pixels)
+	ok = r3d.backend.read_pixels(r3d.backend_state, target.render_target, width, height, format, pixels, nil)
+
+	if !ok {
+		delete(pixels, allocator)
+		return nil, 0, 0, false
+	}
+
+	return pixels, width, height, true
+}
+
+r3d_read_pixels_float :: proc(target: Render_Texture, allocator := context.allocator) -> (pixels: []f32, width: int, height: int, ok: bool) {
+	ks := r3d_karl2d_state()
+	draw_current_batch()
+	tex := hm.get(&ks.textures, target.texture)
+
+	if target.render_target == RENDER_TARGET_NONE || tex == nil || tex.format != .RGBA_32_Float {
+		return nil, 0, 0, false
+	}
+
+	width, height = tex.width, tex.height
+	pixels = make([]f32, width * height * 4, allocator)
+	ok = r3d.backend.read_pixels(r3d.backend_state, target.render_target, width, height, tex.format, nil, pixels)
 
 	if !ok {
 		delete(pixels, allocator)
