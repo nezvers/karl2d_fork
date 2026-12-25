@@ -70,4 +70,10 @@ R3d_Backend_Interface :: struct #all_or_none {
 		height: int,
 		out_rgba8: []u8,
 	) -> bool,
+
+	timer_begin: proc(s: ^R3d_Backend_State) -> bool,
+
+	timer_end: proc(s: ^R3d_Backend_State),
+
+	timer_poll: proc(s: ^R3d_Backend_State) -> (ms: f32, ok: bool),
 }

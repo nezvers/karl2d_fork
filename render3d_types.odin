@@ -193,6 +193,16 @@ R3d_Backend_Instance_Buffer :: struct {
 	instance_texels: int,
 }
 
+R3D_TIMER_QUERIES :: 4
+
+R3d_Timer_Ring :: struct {
+	pending: [R3D_TIMER_QUERIES]bool,
+	next: int,
+	oldest: int,
+	last_ms: f32,
+	ready: bool,
+}
+
 R3d_Instance_Buffer_Object :: struct {
 	handle: R3d_Instance_Buffer,
 	native: R3d_Backend_Instance_Buffer,

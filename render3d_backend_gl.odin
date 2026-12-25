@@ -26,6 +26,9 @@ R3D_BACKEND_GL :: R3d_Backend_Interface {
 	end_pass = r3d_gl_end_pass,
 	draw = r3d_gl_draw,
 	read_pixels = r3d_gl_read_pixels,
+	timer_begin = r3d_gl_timer_begin,
+	timer_end = r3d_gl_timer_end,
+	timer_poll = r3d_gl_timer_poll,
 }
 
 R3D_COMMON_SHADER_GL :: #load("render3d_shaders/r3d_common.glsl", string)
@@ -34,6 +37,8 @@ R3D_MESH_SHADER_GL :: #load("render3d_shaders/r3d_mesh.glsl", string)
 R3d_GL_State :: struct {
 	using _: R3d_Backend_State,
 	rb: ^GL_State,
+	timer_queries: [R3D_TIMER_QUERIES]u32,
+	timer: R3d_Timer_Ring,
 	allocator: runtime.Allocator,
 	max_instances: int,
 
@@ -210,6 +215,10 @@ r3d_gl_shutdown :: proc(s: ^R3d_GL_State) {
 	gl.DeleteSamplers(1, &s.sampler_point)
 	gl.DeleteSamplers(1, &s.sampler_linear)
 	gl.DeleteSamplers(1, &s.sampler_nearest)
+
+	if s.timer_queries[0] != 0 {
+		gl.DeleteQueries(R3D_TIMER_QUERIES, &s.timer_queries[0])
+	}
 }
 
 r3d_gl_create_mesh :: proc(s: ^R3d_GL_State, vertices: []R3d_Vertex, indices: []u32) -> (R3d_Backend_Mesh, bool) {
@@ -466,4 +475,48 @@ r3d_gl_read_pixels :: proc(s: ^R3d_GL_State, target: Render_Target_Handle, width
 	}
 
 	return true
+}
+
+r3d_gl_timer_begin :: proc(s: ^R3d_GL_State) -> bool {
+	if s.timer_queries[0] == 0 {
+		gl.GenQueries(R3D_TIMER_QUERIES, &s.timer_queries[0])
+
+		if s.timer_queries[0] == 0 {
+			return false
+		}
+	}
+
+	if s.timer.pending[s.timer.next] {
+		return false
+	}
+
+	gl.BeginQuery(gl.TIME_ELAPSED, s.timer_queries[s.timer.next])
+	return true
+}
+
+r3d_gl_timer_end :: proc(s: ^R3d_GL_State) {
+	gl.EndQuery(gl.TIME_ELAPSED)
+	s.timer.pending[s.timer.next] = true
+	s.timer.next = (s.timer.next + 1) % R3D_TIMER_QUERIES
+}
+
+r3d_gl_timer_poll :: proc(s: ^R3d_GL_State) -> (ms: f32, ok: bool) {
+	for s.timer.pending[s.timer.oldest] {
+		query := s.timer_queries[s.timer.oldest]
+		available: i32
+		gl.GetQueryObjectiv(query, gl.QUERY_RESULT_AVAILABLE, &available)
+
+		if available == 0 {
+			break
+		}
+
+		nanoseconds: u64
+		gl.GetQueryObjectui64v(query, gl.QUERY_RESULT, &nanoseconds)
+		s.timer.last_ms = f32(f64(nanoseconds) / 1e6)
+		s.timer.ready = true
+		s.timer.pending[s.timer.oldest] = false
+		s.timer.oldest = (s.timer.oldest + 1) % R3D_TIMER_QUERIES
+	}
+
+	return s.timer.last_ms, s.timer.ready
 }
