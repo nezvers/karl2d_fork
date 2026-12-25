@@ -11,7 +11,7 @@ with `RENDER3D:`. No upstream-owned file is edited: `git diff --stat odin_plug..
 | `render3d_types.odin` | `R3d_Vertex` (48 bytes: position, normal, uv, colour, joints, weights, outline normal), `R3d_Instance` (8 float4 = 128 bytes), `R3d_Camera`, `R3d_Environment`, `R3d_Material`, `R3d_Globals`/`R3d_Material_Constants` (GPU layouts, size asserted) |
 | `render3d_math.odin` | reverse-Z perspective/ortho for either backend clip range, look-at, TRS, instance helpers |
 | `render3d_mesh_builders.odin` | cube, plane, sphere, cylinder with smoothed outline normals |
-| `render3d.odin` | public API: `r3d_init/shutdown`, `r3d_mesh_create*`, `r3d_begin_scene/end_scene`, `r3d_draw`, `r3d_draw_one`, `r3d_read_pixels`, stats |
+| `render3d.odin` | public API: `r3d_init/shutdown`, `r3d_mesh_create*`, `r3d_begin_scene/end_scene`, `r3d_draw`, `r3d_draw_one`, `r3d_read_pixels`, `r3d_timer_begin/end/read`, stats |
 | `render3d_lights.odin` | clustered lights: 16x9x24 view clusters (tiles in x/y, logarithmic depth slices), `r3d_bin_lights` lists the lights per cluster (conservative: sphere bounds projected through the view-projection, camera-plane overlap covers the whole tile range), `r3d_pack_lights`; three RGBA32F data textures (lights, cluster offset/count, packed indices) read by the pixel shader; up to 1,024 point/spot lights, 96 per cluster |
 | `render3d_tween.odin` | per-instance tweens: `r3d_instance_tween` writes (from, to, start, duration, easing, effect, loop, phase) into the instance once; the shader evaluates it from the global time (effects: scale, fade, rise, flash); CPU mirror of the easing formulas |
 | `render3d_cull.odin` | frustum from the view-projection (both clip ranges), sphere tests, `r3d_cull_instances` into a caller slice with an optional distance limit |
@@ -75,6 +75,13 @@ Not done yet: shadows, runtime AO, GPU skinning, post-effect examples, more exam
 - `r3d_instance_buffer_update(buffer, first, data, count)` copies `count` instances to slot `first` (inside or outside a scene); the run is cut by `r3d_instance_pieces` into at most three texture pieces (the rest of the first row, whole rows, the start of the last row). Write only the slots that changed.
 - `r3d_draw_buffer(mesh, material, buffer, count)` draws instances `0 ..< count` in one draw, nothing is copied. The shader's `instance_texels` has to be the buffer's, as for `r3d_draw_packed`.
 - Backends: GL and WebGL2 `glTexSubImage2D` per piece, D3D11 a DEFAULT usage texture and `UpdateSubresource` per piece (a draw from a buffer binds its view at slot 0, a copying draw binds the layer's own one back), nil counts.
+
+## GPU timer
+
+`r3d_timer_begin()` / `r3d_timer_end()` around draws inside a scene measure their GPU time; `r3d_timer_read()` answers the newest finished result in ms, without waiting (a few frames old). Inside a scene the layer sends each draw at once, so only the draws between the two calls are in it; outside a scene `r3d_timer_begin` answers false. One timer for the layer, a ring of `R3D_TIMER_QUERIES` (4): a begin is refused while the oldest query is unread, so read every frame.
+
+- Backends: D3D11 a TIMESTAMP_DISJOINT query with two TIMESTAMPs, GL `GL_TIME_ELAPSED`, results read with `DONOTFLUSH` / `QUERY_RESULT_AVAILABLE`; WebGL and nil answer false.
+- Measured with odin_utilities particles_gpu_3d: render textures are RGBA32F on D3D11 and GL, so blending large overlapping sprites costs about four times what raylib's RGBA8 target does (sixteen fires 1.8 to 2.7 ms against 0.3 to 0.6).
 
 ## Known facts about this branch
 

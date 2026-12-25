@@ -20,6 +20,9 @@ R3D_BACKEND_NIL :: R3d_Backend_Interface {
 	end_pass = r3d_nil_end_pass,
 	draw = r3d_nil_draw,
 	read_pixels = r3d_nil_read_pixels,
+	timer_begin = r3d_nil_timer_begin,
+	timer_end = r3d_nil_timer_end,
+	timer_poll = r3d_nil_timer_poll,
 }
 
 R3d_Nil_State :: struct {
@@ -119,4 +122,15 @@ r3d_nil_draw :: proc(
 
 r3d_nil_read_pixels :: proc(s: ^R3d_Nil_State, target: Render_Target_Handle, width, height: int, out_rgba8: []u8) -> bool {
 	return false
+}
+
+r3d_nil_timer_begin :: proc(s: ^R3d_Nil_State) -> bool {
+	return false
+}
+
+r3d_nil_timer_end :: proc(s: ^R3d_Nil_State) {
+}
+
+r3d_nil_timer_poll :: proc(s: ^R3d_Nil_State) -> (ms: f32, ok: bool) {
+	return 0, false
 }

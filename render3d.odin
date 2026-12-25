@@ -22,6 +22,7 @@ R3d_State :: struct {
 	instance_buffers: hm.Dynamic_Handle_Map(R3d_Instance_Buffer_Object, R3d_Instance_Buffer),
 	max_instances: int,
 	in_scene: bool,
+	timing: bool,
 	stats: R3d_Stats,
 	frustum: R3d_Frustum,
 	light_textures: ^R3d_Light_Textures,
@@ -227,6 +228,28 @@ r3d_instance_buffer_destroy :: proc(buffer: R3d_Instance_Buffer) {
 		r3d.backend.destroy_instance_buffer(r3d.backend_state, object.native)
 		hm.remove(&r3d.instance_buffers, buffer)
 	}
+}
+
+r3d_timer_begin :: proc() -> bool {
+	if !r3d.in_scene || r3d.timing {
+		return false
+	}
+
+	r3d.timing = r3d.backend.timer_begin(r3d.backend_state)
+	return r3d.timing
+}
+
+r3d_timer_end :: proc() {
+	if !r3d.timing {
+		return
+	}
+
+	r3d.backend.timer_end(r3d.backend_state)
+	r3d.timing = false
+}
+
+r3d_timer_read :: proc() -> (ms: f32, ok: bool) {
+	return r3d.backend.timer_poll(r3d.backend_state)
 }
 
 r3d_stats :: proc() -> R3d_Stats {

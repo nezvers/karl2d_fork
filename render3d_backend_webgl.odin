@@ -26,6 +26,9 @@ R3D_BACKEND_WEBGL :: R3d_Backend_Interface {
 	end_pass = r3d_webgl_end_pass,
 	draw = r3d_webgl_draw,
 	read_pixels = r3d_webgl_read_pixels,
+	timer_begin = r3d_webgl_timer_begin,
+	timer_end = r3d_webgl_timer_end,
+	timer_poll = r3d_webgl_timer_poll,
 }
 
 R3D_COMMON_SHADER_WEBGL :: #load("render3d_shaders/r3d_common.glsl", string)
@@ -467,4 +470,15 @@ r3d_webgl_read_pixels :: proc(s: ^R3d_WebGL_State, target: Render_Target_Handle,
 	}
 
 	return true
+}
+
+r3d_webgl_timer_begin :: proc(s: ^R3d_WebGL_State) -> bool {
+	return false
+}
+
+r3d_webgl_timer_end :: proc(s: ^R3d_WebGL_State) {
+}
+
+r3d_webgl_timer_poll :: proc(s: ^R3d_WebGL_State) -> (ms: f32, ok: bool) {
+	return 0, false
 }

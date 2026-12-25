@@ -27,6 +27,9 @@ R3D_BACKEND_D3D11 :: R3d_Backend_Interface {
 	end_pass = r3d_d3d11_end_pass,
 	draw = r3d_d3d11_draw,
 	read_pixels = r3d_d3d11_read_pixels,
+	timer_begin = r3d_d3d11_timer_begin,
+	timer_end = r3d_d3d11_timer_end,
+	timer_poll = r3d_d3d11_timer_poll,
 }
 
 R3D_COMMON_SHADER_D3D11 :: #load("render3d_shaders/r3d_common_d3d11.hlsl")
@@ -58,6 +61,11 @@ R3d_D3D11_State :: struct {
 	light_views: [3]^d3d11.IShaderResourceView,
 
 	flip_y: bool,
+
+	timer_disjoint: [R3D_TIMER_QUERIES]^d3d11.IQuery,
+	timer_start: [R3D_TIMER_QUERIES]^d3d11.IQuery,
+	timer_end: [R3D_TIMER_QUERIES]^d3d11.IQuery,
+	timer: R3d_Timer_Ring,
 }
 
 r3d_d3d11_compile :: proc(source: []byte, entry: cstring, target: cstring) -> ^d3d11.IBlob {
@@ -392,6 +400,12 @@ r3d_d3d11_shutdown :: proc(s: ^R3d_D3D11_State) {
 	if s.sampler_point != nil { s.sampler_point->Release() }
 	if s.sampler_linear != nil { s.sampler_linear->Release() }
 	if s.sampler_nearest != nil { s.sampler_nearest->Release() }
+
+	for i in 0 ..< R3D_TIMER_QUERIES {
+		if s.timer_disjoint[i] != nil { s.timer_disjoint[i]->Release() }
+		if s.timer_start[i] != nil { s.timer_start[i]->Release() }
+		if s.timer_end[i] != nil { s.timer_end[i]->Release() }
+	}
 }
 
 r3d_d3d11_create_mesh :: proc(s: ^R3d_D3D11_State, vertices: []R3d_Vertex, indices: []u32) -> (R3d_Backend_Mesh, bool) {
@@ -746,4 +760,68 @@ r3d_d3d11_read_pixels :: proc(s: ^R3d_D3D11_State, target: Render_Target_Handle,
 	}
 
 	return true
+}
+
+r3d_d3d11_timer_begin :: proc(s: ^R3d_D3D11_State) -> bool {
+	if s.timer_disjoint[0] == nil {
+		device := s.rb.device
+		disjoint_desc := d3d11.QUERY_DESC{Query = .TIMESTAMP_DISJOINT}
+		stamp_desc := d3d11.QUERY_DESC{Query = .TIMESTAMP}
+
+		for i in 0 ..< R3D_TIMER_QUERIES {
+			if device->CreateQuery(&disjoint_desc, &s.timer_disjoint[i]) < 0 ||
+			   device->CreateQuery(&stamp_desc, &s.timer_start[i]) < 0 ||
+			   device->CreateQuery(&stamp_desc, &s.timer_end[i]) < 0 {
+				return false
+			}
+		}
+	}
+
+	if s.timer.pending[s.timer.next] {
+		return false
+	}
+
+	dc := s.rb.device_context
+	dc->Begin(s.timer_disjoint[s.timer.next])
+	dc->End(s.timer_start[s.timer.next])
+	return true
+}
+
+r3d_d3d11_timer_end :: proc(s: ^R3d_D3D11_State) {
+	dc := s.rb.device_context
+	dc->End(s.timer_end[s.timer.next])
+	dc->End(s.timer_disjoint[s.timer.next])
+	s.timer.pending[s.timer.next] = true
+	s.timer.next = (s.timer.next + 1) % R3D_TIMER_QUERIES
+}
+
+r3d_d3d11_timer_poll :: proc(s: ^R3d_D3D11_State) -> (ms: f32, ok: bool) {
+	dc := s.rb.device_context
+
+	for s.timer.pending[s.timer.oldest] {
+		i := s.timer.oldest
+		disjoint: d3d11.QUERY_DATA_TIMESTAMP_DISJOINT
+
+		if dc->GetData(s.timer_disjoint[i], &disjoint, size_of(disjoint), transmute(u32)d3d11.ASYNC_GETDATA_FLAGS{.DONOTFLUSH}) != 0 {
+			break
+		}
+
+		start, end: u64
+		start_ok := dc->GetData(s.timer_start[i], &start, size_of(start), transmute(u32)d3d11.ASYNC_GETDATA_FLAGS{.DONOTFLUSH}) == 0
+		end_ok := dc->GetData(s.timer_end[i], &end, size_of(end), transmute(u32)d3d11.ASYNC_GETDATA_FLAGS{.DONOTFLUSH}) == 0
+
+		if !start_ok || !end_ok {
+			break
+		}
+
+		if !disjoint.Disjoint && disjoint.Frequency > 0 && end >= start {
+			s.timer.last_ms = f32(f64(end - start) * 1000 / f64(disjoint.Frequency))
+			s.timer.ready = true
+		}
+
+		s.timer.pending[i] = false
+		s.timer.oldest = (s.timer.oldest + 1) % R3D_TIMER_QUERIES
+	}
+
+	return s.timer.last_ms, s.timer.ready
 }
