@@ -6072,12 +6072,21 @@ _resume_audio :: proc() {
 // The second return value is `true` if the render texture was created correctly. It's optional to
 // handle this error, it will also be logged. In case of failure, the returned `Render_Texture`
 // will still be possible to use, but setting it does nothing, so drawing stays where it was.
+//
+// ODIN_PLUG: render texture format: `format` is `.RGBA_32_Float` (the default) or `.RGBA_8_Norm`, a quarter of the bytes for a
+// picture that needs no values outside 0..1 (blending large sprites costs about a quarter as much).
 create_render_texture :: proc(
 	width: int,
 	height: int,
 	mip_levels := 1,
+	format := Pixel_Format.RGBA_32_Float, // ODIN_PLUG: render texture format
 ) -> (Render_Texture, bool) #optional_ok {
 	max_mip_levels := get_max_mip_levels(width, height)
+
+	if format != .RGBA_32_Float && format != .RGBA_8_Norm { // ODIN_PLUG: render texture format
+		log.errorf("Render textures are RGBA_32_Float or RGBA_8_Norm, not %v", format) // ODIN_PLUG: render texture format
+		return {}, false // ODIN_PLUG: render texture format
+	} // ODIN_PLUG: render texture format
 
 	if mip_levels < 1 || mip_levels > max_mip_levels {
 		log.errorf(
@@ -6101,6 +6110,7 @@ create_render_texture :: proc(
 		width,
 		height,
 		mip_levels,
+		format, // ODIN_PLUG: render texture format
 	)
 
 	if !render_texture_ok {
@@ -6112,7 +6122,7 @@ create_render_texture :: proc(
 		rb_texture = rb_texture,
 		width = width,
 		height = height,
-		format = .RGBA_32_Float,
+		format = format, // ODIN_PLUG: render texture format
 		mip_levels = mip_levels,
 		flip_y = s.rb.flip_render_textures,
 	})

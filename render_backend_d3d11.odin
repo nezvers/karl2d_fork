@@ -712,6 +712,7 @@ d3d11_create_render_texture :: proc(
 	width: int,
 	height: int,
 	mip_levels: int,
+	format: Pixel_Format, // ODIN_PLUG: render texture format
 ) -> (
 	_rt_texture: Render_Backend_Texture,
 	_rt: Render_Target_Handle,
@@ -722,7 +723,7 @@ d3d11_create_render_texture :: proc(
 		Height     = u32(height),
 		MipLevels  = u32(mip_levels),
 		ArraySize  = 1,
-		Format     = dxgi_format_from_pixel_format(.RGBA_32_Float),
+		Format     = dxgi_format_from_pixel_format(format), // ODIN_PLUG: render texture format
 		SampleDesc = {Count = 1},
 		Usage      = .DEFAULT,
 		BindFlags  = {.SHADER_RESOURCE, .RENDER_TARGET},
@@ -777,7 +778,7 @@ d3d11_create_render_texture :: proc(
 	d3d11_texture := D3D11_Texture {
 		tex = texture,
 		view = texture_view,
-		format = .RGBA_32_Float,
+		format = format, // ODIN_PLUG: render texture format
 		can_generate_mips = can_generate_mips,
 	}
 

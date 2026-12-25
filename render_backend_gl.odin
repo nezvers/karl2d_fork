@@ -589,9 +589,10 @@ gl_create_render_texture :: proc(
 	width: int,
 	height: int,
 	mip_levels: int,
+	format: Pixel_Format, // ODIN_PLUG: render texture format
 ) -> (Render_Backend_Texture, Render_Target_Handle, bool) {
 	@(static, rodata) empty_data: [MAX_MIP_LEVELS][]u8
-	if s.render_texture_internal_format == 0 {
+	if format == .RGBA_32_Float && s.render_texture_internal_format == 0 { // ODIN_PLUG: render texture format
 		log.error("Can't create render texture: This GPU can't render to float textures.")
 		return {}, {}, false
 	}
@@ -599,8 +600,8 @@ gl_create_render_texture :: proc(
 	texture, texture_ok := _gl_create_texture(
 		width,
 		height,
-		.RGBA_32_Float,
-		s.render_texture_internal_format,
+		format, // ODIN_PLUG: render texture format
+		s.render_texture_internal_format if format == .RGBA_32_Float else gl.RGBA8, // ODIN_PLUG: render texture format
 		empty_data[:mip_levels],
 	)
 

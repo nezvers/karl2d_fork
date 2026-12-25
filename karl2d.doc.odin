@@ -1195,6 +1195,7 @@ create_render_texture :: proc(
 	width: int,
 	height: int,
 	mip_levels := 1,
+	format := Pixel_Format.RGBA_32_Float,
 ) -> (Render_Texture, bool) #optional_ok
 
 // Destroy a Render_Texture previously created using `create_render_texture`.

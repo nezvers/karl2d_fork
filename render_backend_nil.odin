@@ -125,6 +125,7 @@ rbnil_create_render_texture :: proc(
 	width: int,
 	height: int,
 	mip_levels: int,
+	format: Pixel_Format, // ODIN_PLUG: render texture format
 ) -> (Render_Backend_Texture, Render_Target_Handle, bool) {
 	return Render_Backend_Texture(rbnil_handle(s)), Render_Target_Handle(rbnil_handle(s)), true
 }
