@@ -684,7 +684,7 @@ r3d_d3d11_draw :: proc(
 	dc->DrawIndexedInstanced(u32(mesh.index_count), u32(count), 0, 0, 0)
 }
 
-r3d_d3d11_read_pixels :: proc(s: ^R3d_D3D11_State, target: Render_Target_Handle, width, height: int, format: Pixel_Format, out_rgba8: []u8) -> bool {
+r3d_d3d11_read_pixels :: proc(s: ^R3d_D3D11_State, target: Render_Target_Handle, width, height: int, format: Pixel_Format, out_rgba8: []u8, out_float: []f32) -> bool {
 	dc := s.rb.device_context
 	source: ^d3d11.ITexture2D
 
@@ -732,6 +732,16 @@ r3d_d3d11_read_pixels :: proc(s: ^R3d_D3D11_State, target: Render_Target_Handle,
 		row := rawptr(uintptr(mapped.pData) + uintptr(y) * uintptr(mapped.RowPitch))
 
 		for x in 0 ..< min(width, int(desc.Width)) {
+			if out_float != nil {
+				if desc.Format != .R32G32B32A32_FLOAT {
+					log.errorf("r3d_read_pixels_float: unsupported format %v", desc.Format)
+					return false
+				}
+
+				copy(out_float[(y * width + x) * 4:][:4], ([^][4]f32)(row)[x][:])
+				continue
+			}
+
 			out := out_rgba8[(y * width + x) * 4:][:4]
 
 			#partial switch desc.Format {

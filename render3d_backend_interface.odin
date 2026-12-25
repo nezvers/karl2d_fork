@@ -69,6 +69,7 @@ R3d_Backend_Interface :: struct #all_or_none {
 		height: int,
 		format: Pixel_Format,
 		out_rgba8: []u8,
+		out_float: []f32,
 	) -> bool,
 
 	timer_begin: proc(s: ^R3d_Backend_State) -> bool,

@@ -444,7 +444,7 @@ r3d_gl_draw :: proc(
 	gl.DrawElementsInstanced(gl.TRIANGLES, i32(mesh.index_count), gl.UNSIGNED_INT, nil, i32(count))
 }
 
-r3d_gl_read_pixels :: proc(s: ^R3d_GL_State, target: Render_Target_Handle, width, height: int, format: Pixel_Format, out_rgba8: []u8) -> bool {
+r3d_gl_read_pixels :: proc(s: ^R3d_GL_State, target: Render_Target_Handle, width, height: int, format: Pixel_Format, out_rgba8: []u8, out_float: []f32) -> bool {
 	gl.PixelStorei(gl.PACK_ALIGNMENT, 1)
 
 	if rt := hm.get(&s.rb.render_targets, target); rt != nil {
@@ -463,6 +463,11 @@ r3d_gl_read_pixels :: proc(s: ^R3d_GL_State, target: Render_Target_Handle, width
 			gl.ReadPixels(0, 0, i32(width), i32(height), gl.RGBA, gl.FLOAT, raw_data(pixels))
 
 			for y in 0 ..< height {
+				if out_float != nil {
+					copy(out_float[y * row:][:row], pixels[(height - 1 - y) * row:][:row])
+					continue
+				}
+
 				for i in 0 ..< row {
 					out_rgba8[y * row + i] = u8(math.round(clamp(pixels[(height - 1 - y) * row + i], 0, 1) * 255))
 				}

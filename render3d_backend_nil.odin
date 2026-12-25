@@ -118,7 +118,7 @@ r3d_nil_draw :: proc(
 	s.triangles += mesh.index_count / 3 * count
 }
 
-r3d_nil_read_pixels :: proc(s: ^R3d_Nil_State, target: Render_Target_Handle, width, height: int, format: Pixel_Format, out_rgba8: []u8) -> bool {
+r3d_nil_read_pixels :: proc(s: ^R3d_Nil_State, target: Render_Target_Handle, width, height: int, format: Pixel_Format, out_rgba8: []u8, out_float: []f32) -> bool {
 	return false
 }
 
