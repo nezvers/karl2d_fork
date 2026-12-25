@@ -510,9 +510,10 @@ webgl_create_render_texture :: proc(
 	width: int,
 	height: int,
 	mip_levels: int,
+	format: Pixel_Format, // ODIN_PLUG: render texture format
 ) -> (Render_Backend_Texture, Render_Target_Handle, bool) {
 	@(static, rodata) empty_data: [MAX_MIP_LEVELS][]u8
-	texture, texture_ok := _webgl_create_texture(width, height, .RGBA_32_Float, empty_data[:mip_levels])
+	texture, texture_ok := _webgl_create_texture(width, height, format, empty_data[:mip_levels]) // ODIN_PLUG: render texture format
 
 	if !texture_ok {
 		return RENDER_BACKEND_TEXTURE_NONE, RENDER_TARGET_NONE, false

@@ -119,6 +119,7 @@ Render_Backend_Interface :: struct #all_or_none {
 		width: int,
 		height: int,
 		mip_levels: int,
+		format: Pixel_Format, // ODIN_PLUG: render texture format
 	) -> (Render_Backend_Texture, Render_Target_Handle, bool),
 	
 	destroy_render_target: proc(s: ^Render_Backend_State, render_texture: Render_Target_Handle),
