@@ -514,7 +514,7 @@ r3d_d3d11_begin_pass :: proc(s: ^R3d_D3D11_State, target: Render_Target_Handle, 
 r3d_d3d11_end_pass :: proc(s: ^R3d_D3D11_State) {
 	dc := s.rb.device_context
 	no_views := [9]^d3d11.IShaderResourceView{}
-	dc->VSSetShaderResources(0, 1, &no_views[0])
+	dc->VSSetShaderResources(0, 3, &no_views[0])
 	dc->VSSetShaderResources(6, 4, &no_views[0])
 	dc->PSSetShaderResources(1, 9, &no_views[0])
 	dc->OMSetRenderTargets(0, nil, nil)
@@ -642,6 +642,7 @@ r3d_d3d11_draw :: proc(
 		r3d_d3d11_native_view(s, ramp),
 	}
 	dc->PSSetShaderResources(1, 2, &views[0])
+	dc->VSSetShaderResources(1, 2, &views[0])
 	map_views := [4]^d3d11.IShaderResourceView {
 		r3d_d3d11_native_view(s, maps.normal),
 		r3d_d3d11_native_view(s, maps.emissive),
