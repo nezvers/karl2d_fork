@@ -52,7 +52,6 @@ R3d_GL_State :: struct {
 	sampler_linear: u32,
 	sampler_nearest: u32,
 
-	flip_y: bool,
 }
 
 // The program of a shader text (the built-in one, or the GLSL of a custom shader) behind the shared prelude
@@ -284,8 +283,7 @@ r3d_gl_upload_lights :: proc(s: ^R3d_GL_State, textures: ^R3d_Light_Textures) {
 	gl.ActiveTexture(gl.TEXTURE0)
 }
 
-r3d_gl_begin_pass :: proc(s: ^R3d_GL_State, target: Render_Target_Handle, width, height: int, flip_y: bool, globals: ^R3d_Globals) {
-	s.flip_y = flip_y
+r3d_gl_begin_pass :: proc(s: ^R3d_GL_State, target: Render_Target_Handle, width, height: int, globals: ^R3d_Globals) {
 
 	if rt := hm.get(&s.rb.render_targets, target); rt != nil {
 		gl.BindFramebuffer(gl.FRAMEBUFFER, rt.framebuffer)
@@ -410,9 +408,6 @@ r3d_gl_draw :: proc(
 	gl.ActiveTexture(gl.TEXTURE0)
 
 	cull_back := pass == .Main
-	if s.flip_y {
-		cull_back = !cull_back
-	}
 	gl.CullFace(gl.BACK if cull_back else gl.FRONT)
 
 	material_sampler := s.sampler_nearest if material.pipeline.z > 0.5 else s.sampler_linear
@@ -449,19 +444,32 @@ r3d_gl_draw :: proc(
 	gl.DrawElementsInstanced(gl.TRIANGLES, i32(mesh.index_count), gl.UNSIGNED_INT, nil, i32(count))
 }
 
-r3d_gl_read_pixels :: proc(s: ^R3d_GL_State, target: Render_Target_Handle, width, height: int, out_rgba8: []u8) -> bool {
+r3d_gl_read_pixels :: proc(s: ^R3d_GL_State, target: Render_Target_Handle, width, height: int, format: Pixel_Format, out_rgba8: []u8) -> bool {
 	gl.PixelStorei(gl.PACK_ALIGNMENT, 1)
 
 	if rt := hm.get(&s.rb.render_targets, target); rt != nil {
 		gl.BindFramebuffer(gl.FRAMEBUFFER, rt.framebuffer)
-		pixels := make([]f32, width * height * 4, context.temp_allocator)
-		gl.ReadPixels(0, 0, i32(width), i32(height), gl.RGBA, gl.FLOAT, raw_data(pixels))
-		gl.BindFramebuffer(gl.FRAMEBUFFER, 0)
+		row := width * 4
 
-		for i in 0 ..< width * height * 4 {
-			out_rgba8[i] = u8(math.round(clamp(pixels[i], 0, 1) * 255))
+		if format == .RGBA_8_Norm {
+			pixels := make([]u8, width * height * 4, context.temp_allocator)
+			gl.ReadPixels(0, 0, i32(width), i32(height), gl.RGBA, gl.UNSIGNED_BYTE, raw_data(pixels))
+
+			for y in 0 ..< height {
+				copy(out_rgba8[y * row:][:row], pixels[(height - 1 - y) * row:][:row])
+			}
+		} else {
+			pixels := make([]f32, width * height * 4, context.temp_allocator)
+			gl.ReadPixels(0, 0, i32(width), i32(height), gl.RGBA, gl.FLOAT, raw_data(pixels))
+
+			for y in 0 ..< height {
+				for i in 0 ..< row {
+					out_rgba8[y * row + i] = u8(math.round(clamp(pixels[(height - 1 - y) * row + i], 0, 1) * 255))
+				}
+			}
 		}
 
+		gl.BindFramebuffer(gl.FRAMEBUFFER, 0)
 		return true
 	}
 

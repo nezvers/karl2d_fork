@@ -277,12 +277,6 @@ r3d_begin_scene :: proc(camera: R3d_Camera, environment: R3d_Environment, lights
 
 	clip_min, clip_max := ks.rb.get_depth_clip_range()
 	view, projection := r3d_camera_matrices(camera, f32(width) / f32(max(height, 1)), clip_min, clip_max)
-	flip_y := target != RENDER_TARGET_NONE && ks.rb.flip_render_textures
-
-	if flip_y {
-		projection[1, 1] = -projection[1, 1]
-	}
-
 	globals := r3d_make_globals(camera, environment, view, projection, width, height)
 	r3d.frustum = r3d_frustum_from_view_projection(globals.view_proj, camera.position)
 	r3d.light_stats = {}
@@ -297,7 +291,7 @@ r3d_begin_scene :: proc(camera: R3d_Camera, environment: R3d_Environment, lights
 		r3d.backend.upload_lights(r3d.backend_state, r3d.light_textures)
 	}
 
-	r3d.backend.begin_pass(r3d.backend_state, target, width, height, flip_y, &globals)
+	r3d.backend.begin_pass(r3d.backend_state, target, width, height, &globals)
 	r3d.in_scene = true
 	r3d.stats.passes += 1
 }
@@ -436,6 +430,8 @@ r3d_read_pixels :: proc(target: Render_Texture, allocator := context.allocator) 
 	ks := r3d_karl2d_state()
 	draw_current_batch()
 
+	format := Pixel_Format.RGBA_8_Norm
+
 	if target.render_target == RENDER_TARGET_NONE {
 		width, height = get_screen_width(), get_screen_height()
 	} else {
@@ -445,11 +441,11 @@ r3d_read_pixels :: proc(target: Render_Texture, allocator := context.allocator) 
 			return nil, 0, 0, false
 		}
 
-		width, height = tex.width, tex.height
+		width, height, format = tex.width, tex.height, tex.format
 	}
 
 	pixels = make([]u8, width * height * 4, allocator)
-	ok = r3d.backend.read_pixels(r3d.backend_state, target.render_target, width, height, pixels)
+	ok = r3d.backend.read_pixels(r3d.backend_state, target.render_target, width, height, format, pixels)
 
 	if !ok {
 		delete(pixels, allocator)

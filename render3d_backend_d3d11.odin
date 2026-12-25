@@ -60,7 +60,6 @@ R3d_D3D11_State :: struct {
 	light_textures: [3]^d3d11.ITexture2D,
 	light_views: [3]^d3d11.IShaderResourceView,
 
-	flip_y: bool,
 
 	timer_disjoint: [R3D_TIMER_QUERIES]^d3d11.IQuery,
 	timer_start: [R3D_TIMER_QUERIES]^d3d11.IQuery,
@@ -478,9 +477,8 @@ r3d_d3d11_upload_lights :: proc(s: ^R3d_D3D11_State, textures: ^R3d_Light_Textur
 	}
 }
 
-r3d_d3d11_begin_pass :: proc(s: ^R3d_D3D11_State, target: Render_Target_Handle, width, height: int, flip_y: bool, globals: ^R3d_Globals) {
+r3d_d3d11_begin_pass :: proc(s: ^R3d_D3D11_State, target: Render_Target_Handle, width, height: int, globals: ^R3d_Globals) {
 	dc := s.rb.device_context
-	s.flip_y = flip_y
 
 	rtv := s.rb.framebuffer_view
 	dsv := s.rb.depth_buffer_view
@@ -665,10 +663,6 @@ r3d_d3d11_draw :: proc(
 		dc->OMSetBlendState(nil, nil, ~u32(0))
 	}
 
-	if s.flip_y {
-		rasterizer_index = 1 - rasterizer_index
-	}
-
 	if pass == .Main && material.pipeline.x > 0.5 {
 		rasterizer_index = 2
 	}
@@ -690,7 +684,7 @@ r3d_d3d11_draw :: proc(
 	dc->DrawIndexedInstanced(u32(mesh.index_count), u32(count), 0, 0, 0)
 }
 
-r3d_d3d11_read_pixels :: proc(s: ^R3d_D3D11_State, target: Render_Target_Handle, width, height: int, out_rgba8: []u8) -> bool {
+r3d_d3d11_read_pixels :: proc(s: ^R3d_D3D11_State, target: Render_Target_Handle, width, height: int, format: Pixel_Format, out_rgba8: []u8) -> bool {
 	dc := s.rb.device_context
 	source: ^d3d11.ITexture2D
 

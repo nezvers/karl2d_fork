@@ -35,7 +35,7 @@ with `RENDER3D:`. No upstream-owned file is edited: `git diff --stat odin_plug..
 
 All reached through `get_internal_state()` (ODIN_PLUG hook) or because the layer is in `package karl2d`:
 `State.{depth_test, rb, rb_state, textures, current_render_target, current_render_target_width/height, draw_call_changes}`,
-`Render_Backend_Interface.{get_depth_clip_range, flip_render_textures}`, `Texture_Object.rb_texture`, `draw_current_batch`,
+`Render_Backend_Interface.{get_depth_clip_range, create_render_texture}`, `Texture_Object.rb_texture`, `draw_current_batch`,
 `DRAW_CALL_CHANGE_ALL`, `get_screen_width/height`, `get_time`, `get_frame_time`, `RENDER_BACKEND_NAME`, `Handle`, `Color`, `Vec2/3`, `Mat4`,
 `Render_Backend_Texture`, `Render_Target_Handle`, `RENDER_TARGET_NONE`, `TEXTURE_NONE`.
 D3D11 backend only: `D3D11_State.{device, device_context, framebuffer, framebuffer_view, depth_buffer_view, render_targets, textures, anti_alias, width, height}`,
@@ -76,12 +76,18 @@ Not done yet: shadows, runtime AO, GPU skinning, post-effect examples, more exam
 - `r3d_draw_buffer(mesh, material, buffer, count)` draws instances `0 ..< count` in one draw, nothing is copied. The shader's `instance_texels` has to be the buffer's, as for `r3d_draw_packed`.
 - Backends: GL and WebGL2 `glTexSubImage2D` per piece, D3D11 a DEFAULT usage texture and `UpdateSubresource` per piece (a draw from a buffer binds its view at slot 0, a copying draw binds the layer's own one back), nil counts.
 
+## Render textures
+
+- A scene in a render texture lies as 2D drawing in the same texture does: the layer does not turn its projection (it did until 2026-12-25: on GL and WebGL 3D was upside down against 2D in the same texture, and the texture is marked `flip_y`, so `draw_texture` showed it upside down). GL keeps its own row order in the texture; Karl2D's draw turns it.
+- `r3d_read_pixels` hands the rows top first on every backend, the screen and render textures alike (GL and WebGL turn the rows of a render texture), and reads an RGBA8 texture as bytes (WebGL2 cannot read it as floats).
+- `create_render_texture(width, height, mip_levels, format)` (ODIN_PLUG change): `.RGBA_32_Float` (default) or `.RGBA_8_Norm`.
+
 ## GPU timer
 
 `r3d_timer_begin()` / `r3d_timer_end()` around draws inside a scene measure their GPU time; `r3d_timer_read()` answers the newest finished result in ms, without waiting (a few frames old). Inside a scene the layer sends each draw at once, so only the draws between the two calls are in it; outside a scene `r3d_timer_begin` answers false. One timer for the layer, a ring of `R3D_TIMER_QUERIES` (4): a begin is refused while the oldest query is unread, so read every frame.
 
 - Backends: D3D11 a TIMESTAMP_DISJOINT query with two TIMESTAMPs, GL `GL_TIME_ELAPSED`, results read with `DONOTFLUSH` / `QUERY_RESULT_AVAILABLE`; WebGL and nil answer false.
-- Measured with odin_utilities particles_gpu_3d: render textures are RGBA32F on D3D11 and GL, so blending large overlapping sprites costs about four times what raylib's RGBA8 target does (sixteen fires 1.8 to 2.7 ms against 0.3 to 0.6).
+- Measured with odin_utilities particles_gpu_3d: in an RGBA32F render texture (the default) blending large overlapping sprites cost about four times what raylib's RGBA8 target does (sixteen fires 1.8 to 2.7 ms against 0.3 to 0.6); with `create_render_texture(..., format = .RGBA_8_Norm)` 0.32 ms on D3D11, 0.46 on GL.
 
 ## Known facts about this branch
 

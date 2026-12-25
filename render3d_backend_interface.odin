@@ -43,7 +43,6 @@ R3d_Backend_Interface :: struct #all_or_none {
 		target: Render_Target_Handle,
 		width: int,
 		height: int,
-		flip_y: bool,
 		globals: ^R3d_Globals,
 	),
 
@@ -68,6 +67,7 @@ R3d_Backend_Interface :: struct #all_or_none {
 		target: Render_Target_Handle,
 		width: int,
 		height: int,
+		format: Pixel_Format,
 		out_rgba8: []u8,
 	) -> bool,
 

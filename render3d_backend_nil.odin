@@ -35,7 +35,6 @@ R3d_Nil_State :: struct {
 	shaders_alive: int,
 	custom_draws: int,
 	last_globals: R3d_Globals,
-	last_flip_y: bool,
 	light_uploads: int,
 	buffers_alive: int,
 	buffer_instances_written: int,
@@ -71,10 +70,9 @@ r3d_nil_upload_lights :: proc(s: ^R3d_Nil_State, textures: ^R3d_Light_Textures) 
 	s.light_uploads += 1
 }
 
-r3d_nil_begin_pass :: proc(s: ^R3d_Nil_State, target: Render_Target_Handle, width, height: int, flip_y: bool, globals: ^R3d_Globals) {
+r3d_nil_begin_pass :: proc(s: ^R3d_Nil_State, target: Render_Target_Handle, width, height: int, globals: ^R3d_Globals) {
 	s.passes += 1
 	s.last_globals = globals^
-	s.last_flip_y = flip_y
 }
 
 r3d_nil_end_pass :: proc(s: ^R3d_Nil_State) {
@@ -120,7 +118,7 @@ r3d_nil_draw :: proc(
 	s.triangles += mesh.index_count / 3 * count
 }
 
-r3d_nil_read_pixels :: proc(s: ^R3d_Nil_State, target: Render_Target_Handle, width, height: int, out_rgba8: []u8) -> bool {
+r3d_nil_read_pixels :: proc(s: ^R3d_Nil_State, target: Render_Target_Handle, width, height: int, format: Pixel_Format, out_rgba8: []u8) -> bool {
 	return false
 }
 
