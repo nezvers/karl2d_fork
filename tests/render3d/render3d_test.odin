@@ -404,7 +404,7 @@ test_light_binning_edge_cases :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_a_custom_shader_is_created_drawn_with_user_values_and_destroyed_and_a_short_read_refused :: proc(t: ^testing.T) {
+test_a_custom_shader_is_drawn_a_mesh_updated_and_a_short_read_refused :: proc(t: ^testing.T) {
 	k2.init(64, 64, "custom shader test", options = {depth_test = true})
 	defer k2.shutdown()
 	if !testing.expect(t, k2.r3d_init()) { return }
@@ -412,8 +412,15 @@ test_a_custom_shader_is_created_drawn_with_user_values_and_destroyed_and_a_short
 
 	data := k2.r3d_mesh_data_cube({1, 1, 1})
 	cube, ok := k2.r3d_mesh_create_from_data(data)
+	vertex_count := len(data.vertices)
+	moved := make([]k2.R3d_Vertex, vertex_count, context.temp_allocator)
+	copy(moved, data.vertices[:])
 	k2.r3d_mesh_data_destroy(&data)
 	testing.expect(t, ok)
+
+	testing.expect(t, k2.r3d_mesh_update_vertices(cube, 0, moved), "a mesh takes new vertices in its range")
+	testing.expect(t, k2.r3d_mesh_update_vertices(cube, vertex_count - 1, moved[:1]))
+	testing.expect(t, !k2.r3d_mesh_update_vertices(cube, vertex_count - 1, moved[:2]), "vertices past the end are refused")
 
 	shader, shader_ok := k2.r3d_shader_create({glsl = "void main() {}", hlsl = "void vs_main() {}"})
 	testing.expect(t, shader_ok)

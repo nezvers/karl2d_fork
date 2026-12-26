@@ -144,6 +144,20 @@ r3d_mesh_create :: proc(vertices: []R3d_Vertex, indices: []u32) -> (R3d_Mesh, bo
 	return handle, true
 }
 
+r3d_mesh_update_vertices :: proc(mesh: R3d_Mesh, first: int, vertices: []R3d_Vertex) -> bool {
+	object := hm.get(&r3d.meshes, mesh)
+
+	if object == nil || first < 0 || first + len(vertices) > object.native.vertex_count {
+		return false
+	}
+
+	if len(vertices) > 0 {
+		r3d.backend.update_mesh_vertices(r3d.backend_state, object.native, first, vertices)
+	}
+
+	return true
+}
+
 r3d_mesh_create_from_data :: proc(data: R3d_Mesh_Data) -> (R3d_Mesh, bool) {
 	return r3d_mesh_create(data.vertices[:], data.indices[:])
 }

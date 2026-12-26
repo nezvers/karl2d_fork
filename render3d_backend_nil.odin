@@ -10,6 +10,7 @@ R3D_BACKEND_NIL :: R3d_Backend_Interface {
 	shutdown = r3d_nil_shutdown,
 	create_mesh = r3d_nil_create_mesh,
 	destroy_mesh = r3d_nil_destroy_mesh,
+	update_mesh_vertices = r3d_nil_update_mesh_vertices,
 	create_shader = r3d_nil_create_shader,
 	destroy_shader = r3d_nil_destroy_shader,
 	create_instance_buffer = r3d_nil_create_instance_buffer,
@@ -39,6 +40,7 @@ R3d_Nil_State :: struct {
 	instances: int,
 	triangles: int,
 	meshes_alive: int,
+	mesh_vertex_updates: int,
 	shaders_alive: int,
 	custom_draws: int,
 	last_globals: R3d_Globals,
@@ -58,6 +60,10 @@ r3d_nil_shutdown :: proc(s: ^R3d_Nil_State) {
 r3d_nil_create_mesh :: proc(s: ^R3d_Nil_State, vertices: []R3d_Vertex, indices: []u32) -> (R3d_Backend_Mesh, bool) {
 	s.meshes_alive += 1
 	return {vertex_count = len(vertices), index_count = len(indices)}, true
+}
+
+r3d_nil_update_mesh_vertices :: proc(s: ^R3d_Nil_State, mesh: R3d_Backend_Mesh, first: int, vertices: []R3d_Vertex) {
+	s.mesh_vertex_updates += len(vertices)
 }
 
 r3d_nil_destroy_mesh :: proc(s: ^R3d_Nil_State, mesh: R3d_Backend_Mesh) {

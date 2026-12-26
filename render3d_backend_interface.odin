@@ -25,6 +25,8 @@ R3d_Backend_Interface :: struct #all_or_none {
 
 	destroy_mesh: proc(s: ^R3d_Backend_State, mesh: R3d_Backend_Mesh),
 
+	update_mesh_vertices: proc(s: ^R3d_Backend_State, mesh: R3d_Backend_Mesh, first: int, vertices: []R3d_Vertex),
+
 	// a shader from the source of the backend's family; false and a log line when it does not build or the family has no source
 	create_shader: proc(s: ^R3d_Backend_State, source: R3d_Shader_Source) -> (R3d_Backend_Shader, bool),
 
