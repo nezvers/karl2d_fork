@@ -75,6 +75,7 @@ R3d_Shadow :: struct {
 	cascades: int,
 	split_near: f32,
 	split_lambda: f32,
+	soft: bool,
 }
 
 R3D_SHADOW_DISTANCE :: 30
@@ -165,6 +166,7 @@ R3d_Globals :: struct #align(16) {
 	sun_shadow_splits: [4]f32,
 	sun_shadow_texels: [4]f32,
 	sun_shadow_biases: [4]f32,
+	sun_shadow_kernel: [4]f32,
 	user: [4][4]f32,
 }
 

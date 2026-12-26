@@ -22,6 +22,7 @@ cbuffer Globals : register(b0) {
 	float4 sun_shadow_splits;
 	float4 sun_shadow_texels;
 	float4 sun_shadow_biases;
+	float4 sun_shadow_kernel;
 	float4 user[4];
 };
 
@@ -78,7 +79,44 @@ float4 r3d_sun_shadow_coord(int c, float3 world) {
 	return float4(uv, ref, inside);
 }
 
+float r3d_sun_shadow_tap(int c, float2 uv, float ref) {
+	float edge = 0.5 * sun_shadow_info.y / sun_shadow_info.z;
+	uv = (clamp(uv, edge, 1.0 - edge) + float2(float(uint(c) % 2u), float(uint(c) / 2u))) * sun_shadow_info.z;
+	return shadow_map.SampleCmpLevelZero(shadow_smp, uv, ref);
+}
+
+float r3d_sun_shadow_kernel(int c, float2 uv, float ref, float scale) {
+	int size = int(sun_shadow_info.z / sun_shadow_info.y + 0.5);
+	float inv_size = 1.0 / float(size);
+	float2 tuv = uv * float(size);
+	float2 base = floor(tuv + 0.5);
+	float s = tuv.x + 0.5 - base.x;
+	float t = tuv.y + 0.5 - base.y;
+	base = (base - 0.5) * inv_size;
+	float step = inv_size * scale;
+	float4 uw = float4(5.0 * s - 6.0, 11.0 * s - 28.0, -(11.0 * s + 17.0), -(5.0 * s + 1.0));
+	float4 uo = float4((4.0 * s - 5.0) / uw.x - 3.0, (4.0 * s - 16.0) / uw.y - 1.0, -(7.0 * s + 5.0) / uw.z + 1.0, -s / uw.w + 3.0);
+	float4 vw = float4(5.0 * t - 6.0, 11.0 * t - 28.0, -(11.0 * t + 17.0), -(5.0 * t + 1.0));
+	float4 vo = float4((4.0 * t - 5.0) / vw.x - 3.0, (4.0 * t - 16.0) / vw.y - 1.0, -(7.0 * t + 5.0) / vw.z + 1.0, -t / vw.w + 3.0);
+	float sum = 0.0;
+	[unroll] for (int y = 0; y < 4; y++) {
+		[unroll] for (int x = 0; x < 4; x++) {
+			sum += uw[x] * vw[y] * r3d_sun_shadow_tap(c, base + float2(uo[x], vo[y]) * step, ref);
+		}
+	}
+	return sum / 2704.0;
+}
+
 float r3d_sun_shadow_lookup(int c, float3 world, float3 n, float sin_theta) {
+	if (sun_shadow_kernel.x > 0.5) {
+		float scale = clamp(sun_shadow_texels.x / sun_shadow_texels[c], 0.25, 1.0);
+		float4 clip = mul(sun_shadow_matrices[c], float4(world + n * ((3.0 * scale + 0.5) * 1.41421 * sin_theta * sun_shadow_texels[c]), 1.0));
+		float3 ndc = clip.xyz / clip.w;
+		float2 uv = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+		if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 1.0;
+		float ref = (ndc.z - sun_shadow_params.x) / (sun_shadow_params.y - sun_shadow_params.x) + sun_shadow_biases[c];
+		return r3d_sun_shadow_kernel(c, uv, ref, scale);
+	}
 	float4 coord = r3d_sun_shadow_coord(c, world + n * (sun_shadow_texels[c] * 2.12132 * sin_theta));
 	if (coord.w < 0.5) return 1.0;
 	return shadow_map.SampleCmpLevelZero(shadow_smp, coord.xy, coord.z);

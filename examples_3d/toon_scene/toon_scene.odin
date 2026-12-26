@@ -113,7 +113,7 @@ step :: proc() -> bool {
 	environment.sun_direction = {math.cos(t * 0.4), 0.9, math.sin(t * 0.4)}
 	environment.fog_density = 0.012
 	environment.fog_start = 14
-	environment.shadow = {mode = .Cascaded, distance = 40}
+	environment.shadow = {mode = .Cascaded, distance = 40, soft = true}
 
 	if k2.r3d_shadow_begin(camera, environment) {
 		for cascade in 0 ..< k2.r3d_shadow_cascades() {

@@ -31,6 +31,7 @@ layout(std140) uniform Globals {
 	vec4 sun_shadow_splits;
 	vec4 sun_shadow_texels;
 	vec4 sun_shadow_biases;
+	vec4 sun_shadow_kernel;
 	vec4 user[4];
 };
 
@@ -150,7 +151,44 @@ vec4 r3d_sun_shadow_coord(int c, vec3 world) {
 	return vec4(uv, ref, inside);
 }
 
+float r3d_sun_shadow_tap(int c, vec2 uv, float ref) {
+	float edge = 0.5 * sun_shadow_info.y / sun_shadow_info.z;
+	uv = (clamp(uv, edge, 1.0 - edge) + vec2(float(c % 2), float(c / 2))) * sun_shadow_info.z;
+	return textureLod(shadow_map, vec3(uv, ref), 0.0);
+}
+
+float r3d_sun_shadow_kernel(int c, vec2 uv, float ref, float scale) {
+	int size = int(sun_shadow_info.z / sun_shadow_info.y + 0.5);
+	float inv_size = 1.0 / float(size);
+	vec2 tuv = uv * float(size);
+	vec2 base = floor(tuv + 0.5);
+	float s = tuv.x + 0.5 - base.x;
+	float t = tuv.y + 0.5 - base.y;
+	base = (base - 0.5) * inv_size;
+	float step = inv_size * scale;
+	vec4 uw = vec4(5.0 * s - 6.0, 11.0 * s - 28.0, -(11.0 * s + 17.0), -(5.0 * s + 1.0));
+	vec4 uo = vec4((4.0 * s - 5.0) / uw.x - 3.0, (4.0 * s - 16.0) / uw.y - 1.0, -(7.0 * s + 5.0) / uw.z + 1.0, -s / uw.w + 3.0);
+	vec4 vw = vec4(5.0 * t - 6.0, 11.0 * t - 28.0, -(11.0 * t + 17.0), -(5.0 * t + 1.0));
+	vec4 vo = vec4((4.0 * t - 5.0) / vw.x - 3.0, (4.0 * t - 16.0) / vw.y - 1.0, -(7.0 * t + 5.0) / vw.z + 1.0, -t / vw.w + 3.0);
+	float sum = 0.0;
+	for (int y = 0; y < 4; y++) {
+		for (int x = 0; x < 4; x++) {
+			sum += uw[x] * vw[y] * r3d_sun_shadow_tap(c, base + vec2(uo[x], vo[y]) * step, ref);
+		}
+	}
+	return sum / 2704.0;
+}
+
 float r3d_sun_shadow_lookup(int c, vec3 world, vec3 n, float sin_theta) {
+	if (sun_shadow_kernel.x > 0.5) {
+		float scale = clamp(sun_shadow_texels.x / sun_shadow_texels[c], 0.25, 1.0);
+		vec4 clip = sun_shadow_matrices[c] * vec4(world + n * ((3.0 * scale + 0.5) * 1.41421 * sin_theta * sun_shadow_texels[c]), 1.0);
+		vec3 ndc = clip.xyz / clip.w;
+		vec2 uv = ndc.xy * 0.5 + 0.5;
+		if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 1.0;
+		float ref = (ndc.z - sun_shadow_params.x) / (sun_shadow_params.y - sun_shadow_params.x) + sun_shadow_biases[c];
+		return r3d_sun_shadow_kernel(c, uv, ref, scale);
+	}
 	vec4 coord = r3d_sun_shadow_coord(c, world + n * (sun_shadow_texels[c] * 2.12132 * sin_theta));
 	if (coord.w < 0.5) return 1.0;
 	return textureLod(shadow_map, coord.xyz, 0.0);
