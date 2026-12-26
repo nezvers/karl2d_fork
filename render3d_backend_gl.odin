@@ -17,6 +17,7 @@ R3D_BACKEND_GL :: R3d_Backend_Interface {
 	create_mesh = r3d_gl_create_mesh,
 	upload_lights = r3d_gl_upload_lights,
 	destroy_mesh = r3d_gl_destroy_mesh,
+	update_mesh_vertices = r3d_gl_update_mesh_vertices,
 	create_shader = r3d_gl_create_shader,
 	destroy_shader = r3d_gl_destroy_shader,
 	create_instance_buffer = r3d_gl_create_instance_buffer,
@@ -325,6 +326,12 @@ r3d_gl_create_mesh :: proc(s: ^R3d_GL_State, vertices: []R3d_Vertex, indices: []
 	mesh.vertex_count = len(vertices)
 	mesh.index_count = len(indices)
 	return mesh, true
+}
+
+r3d_gl_update_mesh_vertices :: proc(s: ^R3d_GL_State, mesh: R3d_Backend_Mesh, first: int, vertices: []R3d_Vertex) {
+	gl.BindBuffer(gl.ARRAY_BUFFER, u32(uintptr(mesh.vertex_buffer)))
+	gl.BufferSubData(gl.ARRAY_BUFFER, first * size_of(R3d_Vertex), len(vertices) * size_of(R3d_Vertex), raw_data(vertices))
+	gl.BindBuffer(gl.ARRAY_BUFFER, 0)
 }
 
 r3d_gl_destroy_mesh :: proc(s: ^R3d_GL_State, mesh: R3d_Backend_Mesh) {
