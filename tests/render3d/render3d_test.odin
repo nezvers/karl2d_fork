@@ -508,6 +508,16 @@ test_a_custom_shader_is_created_drawn_with_user_values_and_destroyed :: proc(t: 
 	k2.r3d_shadow_end()
 	testing.expect_value(t, k2.r3d_stats().draw_calls, 3)
 	testing.expect_value(t, k2.r3d_stats().passes, 1)
+	k2.r3d_begin_scene(camera, environment)
+	k2.r3d_end_scene()
+	testing.expect_value(t, k2.r3d_scene_globals().sun_shadow_kernel.x, 0)
+
+	environment.shadow.soft = true
+	testing.expect(t, k2.r3d_shadow_begin(camera, environment))
+	k2.r3d_shadow_end()
+	k2.r3d_begin_scene(camera, environment)
+	k2.r3d_end_scene()
+	testing.expect_value(t, k2.r3d_scene_globals().sun_shadow_kernel.x, 1)
 }
 
 @(test)

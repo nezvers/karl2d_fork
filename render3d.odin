@@ -39,6 +39,8 @@ R3d_State :: struct {
 	shadow_splits: [4]f32,
 	shadow_texels: [4]f32,
 	shadow_biases: [4]f32,
+	shadow_kernel: [4]f32,
+	scene_globals: R3d_Globals,
 }
 
 @(private="file")
@@ -313,6 +315,7 @@ r3d_shadow_begin :: proc(camera: R3d_Camera, environment: R3d_Environment) -> bo
 	r3d.shadow_count = count
 	r3d.shadow_size = size
 	r3d.shadow_info = {f32(count), 1 / f32(size), 0.5 if count > 1 else 1, strength}
+	r3d.shadow_kernel = {1 if environment.shadow.soft else 0, 0, 0, 0}
 	r3d.shadow_params = {clip_min, clip_max, last.reach - (last.reach - (fits[count - 2].distance if count > 1 else 0)) * R3D_SHADOW_FADE, last.reach}
 	r3d.in_scene = true
 	r3d.in_shadow = true
@@ -369,6 +372,7 @@ r3d_begin_scene :: proc(camera: R3d_Camera, environment: R3d_Environment, lights
 		globals.sun_shadow_splits = r3d.shadow_splits
 		globals.sun_shadow_texels = r3d.shadow_texels
 		globals.sun_shadow_biases = r3d.shadow_biases
+		globals.sun_shadow_kernel = r3d.shadow_kernel
 	}
 
 	if len(lights) > 0 {
@@ -381,6 +385,7 @@ r3d_begin_scene :: proc(camera: R3d_Camera, environment: R3d_Environment, lights
 		r3d.backend.upload_lights(r3d.backend_state, r3d.light_textures)
 	}
 
+	r3d.scene_globals = globals
 	r3d.backend.begin_pass(r3d.backend_state, target, width, height, &globals)
 	r3d.in_scene = true
 	r3d.stats.passes += 1
@@ -567,6 +572,10 @@ r3d_read_pixels_float :: proc(target: Render_Texture, allocator := context.alloc
 	}
 
 	return pixels, width, height, true
+}
+
+r3d_scene_globals :: proc() -> R3d_Globals {
+	return r3d.scene_globals
 }
 
 @(private="file")
