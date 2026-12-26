@@ -525,6 +525,24 @@ r3d_draw_one :: proc(mesh: R3d_Mesh, material: R3d_Material, transform: Mat4, ti
 }
 
 r3d_read_pixels :: proc(target: Render_Texture, allocator := context.allocator) -> (pixels: []u8, width: int, height: int, ok: bool) {
+	width, height, _ = r3d_read_pixels_into(target, nil)
+
+	if width == 0 || height == 0 {
+		return nil, 0, 0, false
+	}
+
+	pixels = make([]u8, width * height * 4, allocator)
+	_, _, ok = r3d_read_pixels_into(target, pixels)
+
+	if !ok {
+		delete(pixels, allocator)
+		return nil, 0, 0, false
+	}
+
+	return pixels, width, height, true
+}
+
+r3d_read_pixels_into :: proc(target: Render_Texture, pixels: []u8) -> (width: int, height: int, ok: bool) {
 	ks := r3d_karl2d_state()
 	draw_current_batch()
 
@@ -536,21 +554,18 @@ r3d_read_pixels :: proc(target: Render_Texture, allocator := context.allocator) 
 		tex := hm.get(&ks.textures, target.texture)
 
 		if tex == nil {
-			return nil, 0, 0, false
+			return 0, 0, false
 		}
 
 		width, height, format = tex.width, tex.height, tex.format
 	}
 
-	pixels = make([]u8, width * height * 4, allocator)
-	ok = r3d.backend.read_pixels(r3d.backend_state, target.render_target, width, height, format, pixels, nil)
-
-	if !ok {
-		delete(pixels, allocator)
-		return nil, 0, 0, false
+	if len(pixels) < width * height * 4 {
+		return width, height, false
 	}
 
-	return pixels, width, height, true
+	ok = r3d.backend.read_pixels(r3d.backend_state, target.render_target, width, height, format, pixels[:width * height * 4], nil)
+	return width, height, ok
 }
 
 r3d_read_pixels_float :: proc(target: Render_Texture, allocator := context.allocator) -> (pixels: []f32, width: int, height: int, ok: bool) {
