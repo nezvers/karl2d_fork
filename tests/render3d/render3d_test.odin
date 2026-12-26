@@ -495,6 +495,60 @@ test_a_custom_shader_is_created_drawn_with_user_values_and_destroyed :: proc(t: 
 	k2.r3d_end_scene()
 	testing.expect_value(t, k2.r3d_stats().draw_calls, 3)
 	testing.expect_value(t, k2.r3d_stats().passes, 2)
+
+	k2.r3d_reset_stats()
+	testing.expect_value(t, k2.r3d_shadow_cascades(), 0)
+	environment.shadow = {mode = .Cascaded, cascades = 3}
+	testing.expect(t, k2.r3d_shadow_begin(camera, environment))
+	testing.expect_value(t, k2.r3d_shadow_cascades(), 3)
+	for cascade in 0 ..< k2.r3d_shadow_cascades() {
+		k2.r3d_shadow_cascade(cascade)
+		k2.r3d_draw(cube, material, {k2.r3d_instance({0, 0, 0})})
+	}
+	k2.r3d_shadow_end()
+	testing.expect_value(t, k2.r3d_stats().draw_calls, 3)
+	testing.expect_value(t, k2.r3d_stats().passes, 1)
+}
+
+@(test)
+test_cascades_split_the_view_and_each_holds_its_slice :: proc(t: ^testing.T) {
+	camera := k2.R3d_Camera {position = {3, 6, 12}, target = {0, 1, 0}, fov_y_degrees = 55, near = 0.1}
+	sun := k2.Vec3{0.4, 0.9, 0.3}
+	shadow := k2.R3d_Shadow {mode = .Cascaded, distance = 50, split_near = 10}
+	fits, count := k2.r3d_shadow_fit_cascades(camera, 16.0 / 9.0, sun, shadow)
+	testing.expect_value(t, count, k2.R3D_SHADOW_CASCADES_MAX)
+	near: f32 = 10
+
+	for i in 0 ..< count {
+		fit := fits[i]
+		testing.expect_value(t, fit.size, k2.R3D_SHADOW_CASCADED_SIZE / 2)
+		expected := k2.r3d_shadow_split(i + 1, count, 10, 50, k2.R3D_SHADOW_SPLIT_LAMBDA)
+		testing.expectf(t, abs(fit.distance - expected) < 1e-4 && fit.distance > near, "cascade %v ends at %v", i, fit.distance)
+		view, projection := k2.r3d_camera_matrices(fit.camera, 1, 0, 1)
+		light := projection * view
+		for corner in k2.r3d_shadow_view_corners(camera, 16.0 / 9.0, near, fit.distance) {
+			c := light * k2.Vec4{corner.x, corner.y, corner.z, 1}
+			testing.expectf(t, abs(c.x / c.w) <= 1.0001 && abs(c.y / c.w) <= 1.0001, "cascade %v leaves out the corner %v", i, corner)
+		}
+		if i > 0 { testing.expect(t, fit.texel_world > fits[i - 1].texel_world, "farther cascades have coarser texels") }
+		near = fit.distance
+	}
+
+	testing.expect(t, abs(fits[count - 1].distance - 50) < 1e-4)
+	testing.expect_value(t, k2.r3d_shadow_split(0, 4, 10, 50, 0.5), f32(10))
+
+	simple, simple_count := k2.r3d_shadow_fit_cascades(camera, 16.0 / 9.0, sun, {mode = .Simple})
+	testing.expect_value(t, simple_count, 1)
+	testing.expect_value(t, simple[0], k2.r3d_shadow_fit(camera, 16.0 / 9.0, sun, {mode = .Simple}))
+
+	distance, size, _, cascades := k2.r3d_shadow_settings({mode = .Cascaded, cascades = 9})
+	testing.expect_value(t, distance, f32(k2.R3D_SHADOW_CASCADED_DISTANCE))
+	testing.expect_value(t, size, k2.R3D_SHADOW_CASCADED_SIZE)
+	testing.expect_value(t, cascades, k2.R3D_SHADOW_CASCADES_MAX)
+	_, _, _, cascades = k2.r3d_shadow_settings({mode = .Cascaded, cascades = 1})
+	testing.expect_value(t, cascades, 1)
+	one, _ := k2.r3d_shadow_fit_cascades(camera, 16.0 / 9.0, sun, {mode = .Cascaded, cascades = 1})
+	testing.expect_value(t, one[0].size, k2.R3D_SHADOW_CASCADED_SIZE)
 }
 
 @(test)

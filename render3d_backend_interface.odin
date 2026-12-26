@@ -51,6 +51,7 @@ R3d_Backend_Interface :: struct #all_or_none {
 	begin_shadow_pass: proc(s: ^R3d_Backend_State, size: int, globals: ^R3d_Globals) -> bool,
 
 	end_shadow_pass: proc(s: ^R3d_Backend_State),
+	shadow_viewport: proc(s: ^R3d_Backend_State, x, y, size: int, globals: ^R3d_Globals),
 
 	draw: proc(
 		s: ^R3d_Backend_State,

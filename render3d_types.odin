@@ -64,6 +64,7 @@ R3d_Camera :: struct {
 R3d_Shadow_Mode :: enum u8 {
 	Off,
 	Simple,
+	Cascaded,
 }
 
 R3d_Shadow :: struct {
@@ -71,10 +72,17 @@ R3d_Shadow :: struct {
 	distance: f32,
 	size: int,
 	strength: f32,
+	cascades: int,
+	split_near: f32,
+	split_lambda: f32,
 }
 
 R3D_SHADOW_DISTANCE :: 30
 R3D_SHADOW_SIZE :: 2048
+R3D_SHADOW_CASCADES_MAX :: 4
+R3D_SHADOW_CASCADED_DISTANCE :: 60
+R3D_SHADOW_CASCADED_SIZE :: 4096
+R3D_SHADOW_SPLIT_LAMBDA :: 0.5
 R3D_SHADOW_CASTER_MARGIN :: 50
 
 R3d_Environment :: struct {
@@ -151,9 +159,12 @@ R3d_Globals :: struct #align(16) {
 	wind_params: [4]f32,
 	lights: [4]f32,
 	cluster: [4]f32,
-	sun_shadow_matrix: matrix[4,4]f32,
+	sun_shadow_matrices: [R3D_SHADOW_CASCADES_MAX]matrix[4,4]f32,
 	sun_shadow_info: [4]f32,
 	sun_shadow_params: [4]f32,
+	sun_shadow_splits: [4]f32,
+	sun_shadow_texels: [4]f32,
+	sun_shadow_biases: [4]f32,
 	user: [4][4]f32,
 }
 

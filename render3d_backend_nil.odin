@@ -20,6 +20,7 @@ R3D_BACKEND_NIL :: R3d_Backend_Interface {
 	end_pass = r3d_nil_end_pass,
 	begin_shadow_pass = r3d_nil_begin_shadow_pass,
 	end_shadow_pass = r3d_nil_end_shadow_pass,
+	shadow_viewport = r3d_nil_shadow_viewport,
 	draw = r3d_nil_draw,
 	read_pixels = r3d_nil_read_pixels,
 	timer_begin = r3d_nil_timer_begin,
@@ -32,6 +33,8 @@ R3d_Nil_State :: struct {
 	passes: int,
 	shadow_passes: int,
 	shadow_size: int,
+	shadow_viewports: int,
+	shadow_viewport: [3]int,
 	draws: [R3d_Pass]int,
 	instances: int,
 	triangles: int,
@@ -144,4 +147,9 @@ r3d_nil_timer_end :: proc(s: ^R3d_Nil_State) {
 
 r3d_nil_timer_poll :: proc(s: ^R3d_Nil_State) -> (ms: f32, ok: bool) {
 	return 0, false
+}
+
+r3d_nil_shadow_viewport :: proc(s: ^R3d_Nil_State, x, y, size: int, globals: ^R3d_Globals) {
+	s.shadow_viewports += 1
+	s.shadow_viewport = {x, y, size}
 }

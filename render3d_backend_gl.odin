@@ -26,6 +26,7 @@ R3D_BACKEND_GL :: R3d_Backend_Interface {
 	end_pass = r3d_gl_end_pass,
 	begin_shadow_pass = r3d_gl_begin_shadow_pass,
 	end_shadow_pass = r3d_gl_end_shadow_pass,
+	shadow_viewport = r3d_gl_shadow_viewport,
 	draw = r3d_gl_draw,
 	read_pixels = r3d_gl_read_pixels,
 	timer_begin = r3d_gl_timer_begin,
@@ -604,4 +605,9 @@ r3d_gl_timer_poll :: proc(s: ^R3d_GL_State) -> (ms: f32, ok: bool) {
 	}
 
 	return s.timer.last_ms, s.timer.ready
+}
+
+r3d_gl_shadow_viewport :: proc(s: ^R3d_GL_State, x, y, size: int, globals: ^R3d_Globals) {
+	gl.Viewport(i32(x), i32(y), i32(size), i32(size))
+	r3d_gl_bind_frame(s, globals)
 }

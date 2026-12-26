@@ -29,9 +29,16 @@ R3d_State :: struct {
 	light_stats: R3d_Light_Stats,
 	in_shadow: bool,
 	shadow_ready: bool,
-	shadow_view_proj: Mat4,
+	shadow_view_projs: [R3D_SHADOW_CASCADES_MAX]Mat4,
+	shadow_globals: [R3D_SHADOW_CASCADES_MAX]R3d_Globals,
+	shadow_count: int,
+	shadow_cascade: int,
+	shadow_size: int,
 	shadow_info: [4]f32,
 	shadow_params: [4]f32,
+	shadow_splits: [4]f32,
+	shadow_texels: [4]f32,
+	shadow_biases: [4]f32,
 }
 
 @(private="file")
@@ -283,23 +290,46 @@ r3d_shadow_begin :: proc(camera: R3d_Camera, environment: R3d_Environment) -> bo
 		width, height = ks.current_render_target_width, ks.current_render_target_height
 	}
 
-	fit := r3d_shadow_fit(camera, f32(width) / f32(max(height, 1)), environment.sun_direction, environment.shadow)
-	_, _, strength := r3d_shadow_settings(environment.shadow)
+	fits, count := r3d_shadow_fit_cascades(camera, f32(width) / f32(max(height, 1)), environment.sun_direction, environment.shadow)
+	_, size, strength, _ := r3d_shadow_settings(environment.shadow)
 	clip_min, clip_max := ks.rb.get_depth_clip_range()
-	view, projection := r3d_camera_matrices(fit.camera, 1, clip_min, clip_max)
-	globals := r3d_make_globals(fit.camera, environment, view, projection, fit.size, fit.size)
+	r3d.shadow_splits, r3d.shadow_texels, r3d.shadow_biases = {}, {}, {}
 
-	if !r3d.backend.begin_shadow_pass(r3d.backend_state, fit.size, &globals) {
+	for i in 0 ..< count {
+		fit := fits[i]
+		view, projection := r3d_camera_matrices(fit.camera, 1, clip_min, clip_max)
+		r3d.shadow_globals[i] = r3d_make_globals(fit.camera, environment, view, projection, fit.size, fit.size)
+		r3d.shadow_view_projs[i] = r3d.shadow_globals[i].view_proj
+		r3d.shadow_splits[i] = fit.distance
+		r3d.shadow_texels[i] = fit.texel_world
+		r3d.shadow_biases[i] = R3D_SHADOW_BIAS_TEXELS * fit.texel_world / fit.depth_range
+	}
+
+	if !r3d.backend.begin_shadow_pass(r3d.backend_state, size, &r3d.shadow_globals[0]) {
 		return false
 	}
 
-	r3d.shadow_view_proj = globals.view_proj
-	r3d.shadow_info = {1, fit.texel_world * R3D_SHADOW_NORMAL_OFFSET_TEXELS, R3D_SHADOW_BIAS_TEXELS * fit.texel_world / fit.depth_range, strength}
-	r3d.shadow_params = {clip_min, clip_max, fit.reach * (1 - R3D_SHADOW_FADE), fit.reach}
+	last := fits[count - 1]
+	r3d.shadow_count = count
+	r3d.shadow_size = size
+	r3d.shadow_info = {f32(count), 1 / f32(size), 0.5 if count > 1 else 1, strength}
+	r3d.shadow_params = {clip_min, clip_max, last.reach - (last.reach - (fits[count - 2].distance if count > 1 else 0)) * R3D_SHADOW_FADE, last.reach}
 	r3d.in_scene = true
 	r3d.in_shadow = true
 	r3d.stats.passes += 1
+	r3d_shadow_cascade(0)
 	return true
+}
+
+r3d_shadow_cascades :: proc() -> int {
+	return r3d.shadow_count if r3d.in_shadow else 0
+}
+
+r3d_shadow_cascade :: proc(index: int) {
+	assert(r3d.in_shadow && index >= 0 && index < r3d.shadow_count, "r3d_shadow_cascade outside r3d_shadow_begin / r3d_shadow_end or past r3d_shadow_cascades()")
+	quadrant := r3d.shadow_size / 2 if r3d.shadow_count > 1 else r3d.shadow_size
+	r3d.shadow_cascade = index
+	r3d.backend.shadow_viewport(r3d.backend_state, (index % 2) * quadrant, (index / 2) * quadrant, quadrant, &r3d.shadow_globals[index])
 }
 
 r3d_shadow_end :: proc() {
@@ -333,9 +363,12 @@ r3d_begin_scene :: proc(camera: R3d_Camera, environment: R3d_Environment, lights
 	r3d.light_stats = {}
 
 	if r3d.shadow_ready && environment.shadow.mode != .Off {
-		globals.sun_shadow_matrix = r3d.shadow_view_proj
+		globals.sun_shadow_matrices = r3d.shadow_view_projs
 		globals.sun_shadow_info = r3d.shadow_info
 		globals.sun_shadow_params = r3d.shadow_params
+		globals.sun_shadow_splits = r3d.shadow_splits
+		globals.sun_shadow_texels = r3d.shadow_texels
+		globals.sun_shadow_biases = r3d.shadow_biases
 	}
 
 	if len(lights) > 0 {

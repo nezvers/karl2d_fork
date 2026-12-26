@@ -1,4 +1,4 @@
-// RENDER3D: the sun's shadow map. One orthographic map fitted to the view from the camera's near plane to `R3d_Shadow.distance`, its centre snapped to whole texels so edges do not crawl while the camera moves.
+// RENDER3D: the sun's shadow map. Simple: one orthographic map fitted to the view from the camera's near plane to `R3d_Shadow.distance`. Cascaded: up to four maps in the quadrants of one texture, each fitted to a slice of the view between PSSM splits. Every map's centre is snapped to whole texels so edges do not crawl while the camera moves.
 package karl2d
 
 import "core:math"
@@ -17,11 +17,25 @@ R3d_Shadow_Fit :: struct {
 	size: int,
 }
 
-r3d_shadow_settings :: proc(shadow: R3d_Shadow) -> (distance: f32, size: int, strength: f32) {
-	distance = shadow.distance if shadow.distance > 0 else R3D_SHADOW_DISTANCE
-	size = shadow.size if shadow.size > 0 else R3D_SHADOW_SIZE
+r3d_shadow_settings :: proc(shadow: R3d_Shadow) -> (distance: f32, size: int, strength: f32, cascades: int) {
+	cascaded := shadow.mode == .Cascaded
+	distance = shadow.distance if shadow.distance > 0 else (R3D_SHADOW_CASCADED_DISTANCE if cascaded else R3D_SHADOW_DISTANCE)
+	size = shadow.size if shadow.size > 0 else (R3D_SHADOW_CASCADED_SIZE if cascaded else R3D_SHADOW_SIZE)
 	strength = clamp(shadow.strength, 0, 1) if shadow.strength > 0 else 1
+	cascades = 1
+
+	if cascaded {
+		cascades = clamp(shadow.cascades, 1, R3D_SHADOW_CASCADES_MAX) if shadow.cascades > 0 else R3D_SHADOW_CASCADES_MAX
+	}
+
 	return
+}
+
+r3d_shadow_split :: proc(i, count: int, near, far, lambda: f32) -> f32 {
+	f := f32(i) / f32(count)
+	uniform := near + (far - near) * f
+	logarithmic := near * math.pow(far / near, f)
+	return lambda * logarithmic + (1 - lambda) * uniform
 }
 
 r3d_shadow_view_corners :: proc(camera: R3d_Camera, aspect, near, far: f32) -> (corners: [8]Vec3) {
@@ -47,10 +61,7 @@ r3d_shadow_view_corners :: proc(camera: R3d_Camera, aspect, near, far: f32) -> (
 	return
 }
 
-r3d_shadow_fit :: proc(camera: R3d_Camera, aspect: f32, sun_direction: Vec3, shadow: R3d_Shadow) -> R3d_Shadow_Fit {
-	distance, size, _ := r3d_shadow_settings(shadow)
-	near := camera.near if camera.near > 0 else 0.1
-	far := max(distance, near + 0.01)
+r3d_shadow_fit_slice :: proc(camera: R3d_Camera, aspect: f32, sun_direction: Vec3, near, far: f32, size: int) -> R3d_Shadow_Fit {
 	corners := r3d_shadow_view_corners(camera, aspect, near, far)
 	center: Vec3
 
@@ -91,4 +102,30 @@ r3d_shadow_fit :: proc(camera: R3d_Camera, aspect: f32, sun_direction: Vec3, sha
 	fit.reach = max(linalg.dot(center - camera.position, linalg.normalize(camera.target - camera.position)) + radius, far)
 	fit.size = size
 	return fit
+}
+
+r3d_shadow_fit :: proc(camera: R3d_Camera, aspect: f32, sun_direction: Vec3, shadow: R3d_Shadow) -> R3d_Shadow_Fit {
+	distance, size, _, _ := r3d_shadow_settings(shadow)
+	near := camera.near if camera.near > 0 else 0.1
+	return r3d_shadow_fit_slice(camera, aspect, sun_direction, near, max(distance, near + 0.01), size)
+}
+
+r3d_shadow_fit_cascades :: proc(camera: R3d_Camera, aspect: f32, sun_direction: Vec3, shadow: R3d_Shadow) -> (fits: [R3D_SHADOW_CASCADES_MAX]R3d_Shadow_Fit, count: int) {
+	if shadow.mode != .Cascaded {
+		fits[0] = r3d_shadow_fit(camera, aspect, sun_direction, shadow)
+		return fits, 1
+	}
+
+	distance, size, _, cascades := r3d_shadow_settings(shadow)
+	camera_near := camera.near if camera.near > 0 else 0.1
+	near := shadow.split_near if shadow.split_near > 0 else camera_near
+	far := max(distance, near + 0.01)
+	lambda := shadow.split_lambda if shadow.split_lambda > 0 else R3D_SHADOW_SPLIT_LAMBDA
+	quadrant := size / 2 if cascades > 1 else size
+
+	for i in 0 ..< cascades {
+		fits[i] = r3d_shadow_fit_slice(camera, aspect, sun_direction, r3d_shadow_split(i, cascades, near, far, lambda), r3d_shadow_split(i + 1, cascades, near, far, lambda), quadrant)
+	}
+
+	return fits, cascades
 }

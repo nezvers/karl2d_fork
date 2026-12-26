@@ -1,5 +1,5 @@
 // RENDER3D: what every 3D shader of the layer shares, the built-in one (r3d_mesh_d3d11.hlsl) and the custom ones (`r3d_shader_create`): the constant buffers, the textures and samplers, the vertex input and the instance helpers. The backend compiles this file followed by the shader; a custom shader defines `vs_main` and `ps_main`.
-// Resource contract: b0 Globals, b1 Material (`material_user` is `R3d_Material.user`), t0 instance data (vertex stage), t1 albedo, t2 ramp, t3 to t5 lights, t6 normal map, t7 emissive, t8 occlusion, t9 metal, t10 the sun's shadow map with the compare sampler s3 (`r3d_sun_shadow`). Instance texels 0-2 transform rows, 3 tint, 4 and 5 tween, 6 and 7 free for a custom shader.
+// Resource contract: b0 Globals, b1 Material (`material_user` is `R3d_Material.user`), t0 instance data (vertex stage), t1 albedo, t2 ramp, t3 to t5 lights, t6 normal map, t7 emissive, t8 occlusion, t9 metal, t10 the sun's shadow map with the compare sampler s3 (`r3d_sun_shadow`, or a kernel of its own from `r3d_sun_shadow_cascade` and `r3d_sun_shadow_coord`; cascades lie in its quadrants). Instance texels 0-2 transform rows, 3 tint, 4 and 5 tween, 6 and 7 free for a custom shader.
 cbuffer Globals : register(b0) {
 	float4x4 view_proj;
 	float4x4 view;
@@ -16,9 +16,12 @@ cbuffer Globals : register(b0) {
 	float4 wind_params;
 	float4 lights;
 	float4 cluster;
-	float4x4 sun_shadow_matrix;
+	float4x4 sun_shadow_matrices[4];
 	float4 sun_shadow_info;
 	float4 sun_shadow_params;
+	float4 sun_shadow_splits;
+	float4 sun_shadow_texels;
+	float4 sun_shadow_biases;
 	float4 user[4];
 };
 
@@ -55,15 +58,43 @@ SamplerState linear_smp : register(s1);
 SamplerState nearest_smp : register(s2);
 SamplerComparisonState shadow_smp : register(s3);
 
+int r3d_sun_shadow_cascade(float view_depth) {
+	int last = int(sun_shadow_info.x + 0.5) - 1;
+	int c = 0;
+	if (c < last && view_depth > sun_shadow_splits.x) c = 1;
+	if (c < last && view_depth > sun_shadow_splits.y) c = 2;
+	if (c < last && view_depth > sun_shadow_splits.z) c = 3;
+	return c;
+}
+
+float4 r3d_sun_shadow_coord(int c, float3 world) {
+	float4 clip = mul(sun_shadow_matrices[c], float4(world, 1.0));
+	float3 ndc = clip.xyz / clip.w;
+	float2 uv = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+	float inside = (uv.x >= 0.0 && uv.y >= 0.0 && uv.x <= 1.0 && uv.y <= 1.0) ? 1.0 : 0.0;
+	float edge = 0.5 * sun_shadow_info.y / sun_shadow_info.z;
+	uv = (clamp(uv, edge, 1.0 - edge) + float2(float(uint(c) % 2u), float(uint(c) / 2u))) * sun_shadow_info.z;
+	float ref = (ndc.z - sun_shadow_params.x) / (sun_shadow_params.y - sun_shadow_params.x) + sun_shadow_biases[c];
+	return float4(uv, ref, inside);
+}
+
+float r3d_sun_shadow_lookup(int c, float3 world, float3 n, float sin_theta) {
+	float4 coord = r3d_sun_shadow_coord(c, world + n * (sun_shadow_texels[c] * 2.12132 * sin_theta));
+	if (coord.w < 0.5) return 1.0;
+	return shadow_map.SampleCmpLevelZero(shadow_smp, coord.xy, coord.z);
+}
+
 float r3d_sun_shadow(float3 world, float3 n, float ndl, float view_depth) {
 	if (sun_shadow_info.x < 0.5 || ndl <= 0.0) return 1.0;
 	float sin_theta = sqrt(max(1.0 - ndl * ndl, 0.0));
-	float4 c = mul(sun_shadow_matrix, float4(world + n * (sun_shadow_info.y * 1.41421 * sin_theta), 1.0));
-	float3 ndc = c.xyz / c.w;
-	float2 uv = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-	if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 1.0;
-	float ref = (ndc.z - sun_shadow_params.x) / (sun_shadow_params.y - sun_shadow_params.x) + sun_shadow_info.z;
-	float lit = shadow_map.SampleCmpLevelZero(shadow_smp, uv, ref);
+	int c = r3d_sun_shadow_cascade(view_depth);
+	float lit = r3d_sun_shadow_lookup(c, world, n, sin_theta);
+	if (c < int(sun_shadow_info.x + 0.5) - 1) {
+		float far_z = sun_shadow_splits[c];
+		float near_z = c > 0 ? sun_shadow_splits[max(c - 1, 0)] : 0.0;
+		float start = far_z - (far_z - near_z) * 0.1;
+		if (view_depth > start) lit = lerp(lit, r3d_sun_shadow_lookup(min(c + 1, 3), world, n, sin_theta), (view_depth - start) / max(far_z - start, 0.0001));
+	}
 	float fade = saturate((view_depth - sun_shadow_params.z) / max(sun_shadow_params.w - sun_shadow_params.z, 0.0001));
 	return lerp(1.0, lit, sun_shadow_info.w * (1.0 - fade));
 }
