@@ -48,6 +48,10 @@ R3d_Backend_Interface :: struct #all_or_none {
 
 	end_pass: proc(s: ^R3d_Backend_State),
 
+	begin_shadow_pass: proc(s: ^R3d_Backend_State, size: int, globals: ^R3d_Globals) -> bool,
+
+	end_shadow_pass: proc(s: ^R3d_Backend_State),
+
 	draw: proc(
 		s: ^R3d_Backend_State,
 		mesh: R3d_Backend_Mesh,

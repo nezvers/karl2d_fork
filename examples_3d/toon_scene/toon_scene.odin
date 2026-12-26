@@ -1,4 +1,4 @@
-// RENDER3D: toon lit scene with rim light, outlines and fog, many instances per draw call. Build with -define:R3D_SCREENSHOT=out.png -define:R3D_FRAMES=30 to render a few frames, write the last one as a PNG and exit.
+// RENDER3D: toon lit scene with rim light, outlines, fog and sun shadows, many instances per draw call. Build with -define:R3D_SCREENSHOT=out.png -define:R3D_FRAMES=30 to render a few frames, write the last one as a PNG and exit.
 package karl2d_toon_scene_example
 
 import k2 "../.."
@@ -63,6 +63,32 @@ init :: proc() {
 	cylinder_material.toon_bands = 2
 }
 
+draw_world :: proc(t: f32) {
+	k2.r3d_draw_one(ground, ground_material, 1)
+
+	cubes: [64]k2.R3d_Instance
+	for i in 0 ..< len(cubes) {
+		angle := f32(i) / f32(len(cubes)) * 2 * math.PI
+		radius := f32(9) + f32(i % 3) * 1.4
+		height := 0.5 + (math.sin(angle * 3 + t) * 0.5 + 0.5) * 1.5
+		position := k2.Vec3{math.cos(angle) * radius, height * 0.5, math.sin(angle) * radius}
+		rotation := linalg.quaternion_angle_axis(angle + t * 0.3, k2.Vec3{0, 1, 0})
+		hue := f32(i) / f32(len(cubes))
+		tint := [4]f32{0.55 + 0.45 * math.sin(hue * 6.28), 0.55 + 0.45 * math.sin(hue * 6.28 + 2.1), 0.55 + 0.45 * math.sin(hue * 6.28 + 4.2), 1}
+		cubes[i] = k2.r3d_instance(position, rotation, {1, height, 1}, tint)
+	}
+	k2.r3d_draw(cube, cube_material, cubes[:])
+
+	k2.r3d_draw_one(sphere, sphere_material, k2.r3d_matrix_trs({0, 1.6 + math.sin(t) * 0.3, 0}, 1, {1.6, 1.6, 1.6}))
+
+	cylinders: [6]k2.R3d_Instance
+	for i in 0 ..< len(cylinders) {
+		angle := f32(i) / f32(len(cylinders)) * 2 * math.PI + t * 0.2
+		cylinders[i] = k2.r3d_instance({math.cos(angle) * 4.5, 1, math.sin(angle) * 4.5})
+	}
+	k2.r3d_draw(cylinder, cylinder_material, cylinders[:])
+}
+
 step :: proc() -> bool {
 	if !k2.update() {
 		return false
@@ -87,32 +113,16 @@ step :: proc() -> bool {
 	environment.sun_direction = {math.cos(t * 0.4), 0.9, math.sin(t * 0.4)}
 	environment.fog_density = 0.012
 	environment.fog_start = 14
+	environment.shadow.mode = .Simple
+
+	if k2.r3d_shadow_begin(camera, environment) {
+		draw_world(t)
+		k2.r3d_shadow_end()
+	}
 
 	k2.r3d_begin_scene(camera, environment)
 
-	k2.r3d_draw_one(ground, ground_material, 1)
-
-	cubes: [64]k2.R3d_Instance
-	for i in 0 ..< len(cubes) {
-		angle := f32(i) / f32(len(cubes)) * 2 * math.PI
-		radius := f32(9) + f32(i % 3) * 1.4
-		height := 0.5 + (math.sin(angle * 3 + t) * 0.5 + 0.5) * 1.5
-		position := k2.Vec3{math.cos(angle) * radius, height * 0.5, math.sin(angle) * radius}
-		rotation := linalg.quaternion_angle_axis(angle + t * 0.3, k2.Vec3{0, 1, 0})
-		hue := f32(i) / f32(len(cubes))
-		tint := [4]f32{0.55 + 0.45 * math.sin(hue * 6.28), 0.55 + 0.45 * math.sin(hue * 6.28 + 2.1), 0.55 + 0.45 * math.sin(hue * 6.28 + 4.2), 1}
-		cubes[i] = k2.r3d_instance(position, rotation, {1, height, 1}, tint)
-	}
-	k2.r3d_draw(cube, cube_material, cubes[:])
-
-	k2.r3d_draw_one(sphere, sphere_material, k2.r3d_matrix_trs({0, 1.6 + math.sin(t) * 0.3, 0}, 1, {1.6, 1.6, 1.6}))
-
-	cylinders: [6]k2.R3d_Instance
-	for i in 0 ..< len(cylinders) {
-		angle := f32(i) / f32(len(cylinders)) * 2 * math.PI + t * 0.2
-		cylinders[i] = k2.r3d_instance({math.cos(angle) * 4.5, 1, math.sin(angle) * 4.5})
-	}
-	k2.r3d_draw(cylinder, cylinder_material, cylinders[:])
+	draw_world(t)
 
 	k2.r3d_end_scene()
 

@@ -25,6 +25,8 @@ R3D_BACKEND_D3D11 :: R3d_Backend_Interface {
 	destroy_instance_buffer = r3d_d3d11_destroy_instance_buffer,
 	begin_pass = r3d_d3d11_begin_pass,
 	end_pass = r3d_d3d11_end_pass,
+	begin_shadow_pass = r3d_d3d11_begin_shadow_pass,
+	end_shadow_pass = r3d_d3d11_end_shadow_pass,
 	draw = r3d_d3d11_draw,
 	read_pixels = r3d_d3d11_read_pixels,
 	timer_begin = r3d_d3d11_timer_begin,
@@ -59,7 +61,11 @@ R3d_D3D11_State :: struct {
 	white_view: ^d3d11.IShaderResourceView,
 	light_textures: [3]^d3d11.ITexture2D,
 	light_views: [3]^d3d11.IShaderResourceView,
-
+	sampler_shadow: ^d3d11.ISamplerState,
+	shadow_texture: ^d3d11.ITexture2D,
+	shadow_dsv: ^d3d11.IDepthStencilView,
+	shadow_srv: ^d3d11.IShaderResourceView,
+	shadow_size: int,
 
 	timer_disjoint: [R3D_TIMER_QUERIES]^d3d11.IQuery,
 	timer_start: [R3D_TIMER_QUERIES]^d3d11.IQuery,
@@ -145,6 +151,7 @@ r3d_d3d11_init :: proc(s: ^R3d_D3D11_State, rb_state: ^Render_Backend_State, max
 	passes := [R3d_Pass]struct{ vs: cstring, ps: cstring} {
 		.Main = {"vs_main", "ps_main"},
 		.Outline = {"vs_outline", "ps_outline"},
+		.Shadow = {"vs_main", "ps_shadow"},
 	}
 
 	layout_blob: ^d3d11.IBlob
@@ -366,7 +373,88 @@ r3d_d3d11_init :: proc(s: ^R3d_D3D11_State, rb_state: ^Render_Backend_State, max
 	nearest_desc.AddressU = .WRAP
 	nearest_desc.AddressV = .WRAP
 
-	return d3d11_check(s.rb, device->CreateSamplerState(&nearest_desc, &s.sampler_nearest))
+	if !d3d11_check(s.rb, device->CreateSamplerState(&nearest_desc, &s.sampler_nearest)) {
+		return false
+	}
+
+	shadow_desc := point_desc
+	shadow_desc.Filter = .COMPARISON_MIN_MAG_LINEAR_MIP_POINT
+	shadow_desc.ComparisonFunc = .GREATER_EQUAL
+
+	if !d3d11_check(s.rb, device->CreateSamplerState(&shadow_desc, &s.sampler_shadow)) {
+		return false
+	}
+
+	return r3d_d3d11_shadow_resize(s, 1)
+}
+
+r3d_d3d11_shadow_release :: proc(s: ^R3d_D3D11_State) {
+	if s.shadow_srv != nil { s.shadow_srv->Release() }
+	if s.shadow_dsv != nil { s.shadow_dsv->Release() }
+	if s.shadow_texture != nil { s.shadow_texture->Release() }
+	s.shadow_srv, s.shadow_dsv, s.shadow_texture = nil, nil, nil
+	s.shadow_size = 0
+}
+
+r3d_d3d11_shadow_resize :: proc(s: ^R3d_D3D11_State, size: int) -> bool {
+	r3d_d3d11_shadow_release(s)
+	device := s.rb.device
+	desc := d3d11.TEXTURE2D_DESC {
+		Width = u32(size),
+		Height = u32(size),
+		MipLevels = 1,
+		ArraySize = 1,
+		Format = .R32_TYPELESS,
+		SampleDesc = {Count = 1},
+		Usage = .DEFAULT,
+		BindFlags = {.DEPTH_STENCIL, .SHADER_RESOURCE},
+	}
+
+	if !d3d11_check(s.rb, device->CreateTexture2D(&desc, nil, &s.shadow_texture)) {
+		return false
+	}
+
+	dsv_desc := d3d11.DEPTH_STENCIL_VIEW_DESC {
+		Format = .D32_FLOAT,
+		ViewDimension = .TEXTURE2D,
+	}
+
+	if !d3d11_check(s.rb, device->CreateDepthStencilView(s.shadow_texture, &dsv_desc, &s.shadow_dsv)) {
+		return false
+	}
+
+	srv_desc := d3d11.SHADER_RESOURCE_VIEW_DESC {
+		Format = .R32_FLOAT,
+		ViewDimension = .TEXTURE2D,
+		Texture2D = {MipLevels = 1},
+	}
+
+	if !d3d11_check(s.rb, device->CreateShaderResourceView(s.shadow_texture, &srv_desc, &s.shadow_srv)) {
+		return false
+	}
+
+	s.shadow_size = size
+	return true
+}
+
+r3d_d3d11_begin_shadow_pass :: proc(s: ^R3d_D3D11_State, size: int, globals: ^R3d_Globals) -> bool {
+	if size != s.shadow_size && !r3d_d3d11_shadow_resize(s, size) {
+		return false
+	}
+
+	dc := s.rb.device_context
+	no_view: ^d3d11.IShaderResourceView
+	dc->PSSetShaderResources(10, 1, &no_view)
+	dc->OMSetRenderTargets(0, nil, s.shadow_dsv)
+	dc->ClearDepthStencilView(s.shadow_dsv, {.DEPTH}, 0, 0)
+	viewport := d3d11.VIEWPORT {0, 0, f32(size), f32(size), 0, 1}
+	dc->RSSetViewports(1, &viewport)
+	r3d_d3d11_bind_frame(s, globals)
+	return true
+}
+
+r3d_d3d11_end_shadow_pass :: proc(s: ^R3d_D3D11_State) {
+	r3d_d3d11_end_pass(s)
 }
 
 r3d_d3d11_shutdown :: proc(s: ^R3d_D3D11_State) {
@@ -399,6 +487,8 @@ r3d_d3d11_shutdown :: proc(s: ^R3d_D3D11_State) {
 	if s.sampler_point != nil { s.sampler_point->Release() }
 	if s.sampler_linear != nil { s.sampler_linear->Release() }
 	if s.sampler_nearest != nil { s.sampler_nearest->Release() }
+	if s.sampler_shadow != nil { s.sampler_shadow->Release() }
+	r3d_d3d11_shadow_release(s)
 
 	for i in 0 ..< R3D_TIMER_QUERIES {
 		if s.timer_disjoint[i] != nil { s.timer_disjoint[i]->Release() }
@@ -493,6 +583,13 @@ r3d_d3d11_begin_pass :: proc(s: ^R3d_D3D11_State, target: Render_Target_Handle, 
 
 	viewport := d3d11.VIEWPORT {0, 0, f32(w), f32(h), 0, 1}
 	dc->RSSetViewports(1, &viewport)
+	r3d_d3d11_bind_frame(s, globals)
+	dc->PSSetShaderResources(10, 1, &s.shadow_srv)
+	dc->PSSetSamplers(3, 1, &s.sampler_shadow)
+}
+
+r3d_d3d11_bind_frame :: proc(s: ^R3d_D3D11_State, globals: ^R3d_Globals) {
+	dc := s.rb.device_context
 	dc->IASetPrimitiveTopology(.TRIANGLELIST)
 	dc->IASetInputLayout(s.input_layout)
 	dc->OMSetDepthStencilState(s.depth_state, 0)
@@ -513,10 +610,10 @@ r3d_d3d11_begin_pass :: proc(s: ^R3d_D3D11_State, target: Render_Target_Handle, 
 
 r3d_d3d11_end_pass :: proc(s: ^R3d_D3D11_State) {
 	dc := s.rb.device_context
-	no_views := [9]^d3d11.IShaderResourceView{}
+	no_views := [10]^d3d11.IShaderResourceView{}
 	dc->VSSetShaderResources(0, 3, &no_views[0])
 	dc->VSSetShaderResources(6, 4, &no_views[0])
-	dc->PSSetShaderResources(1, 9, &no_views[0])
+	dc->PSSetShaderResources(1, 10, &no_views[0])
 	dc->OMSetRenderTargets(0, nil, nil)
 	d3d11_log_messages(s.rb)
 }
@@ -652,7 +749,8 @@ r3d_d3d11_draw :: proc(
 	dc->PSSetShaderResources(6, 4, &map_views[0])
 	dc->VSSetShaderResources(6, 4, &map_views[0])
 
-	rasterizer_index := 0 if pass == .Main else 1
+	pass_rasterizers := [R3d_Pass]int{.Main = 0, .Outline = 1, .Shadow = 2}
+	rasterizer_index := pass_rasterizers[pass]
 	blended := pass == .Main && material.pipeline.y > 0.5
 
 	if blended {

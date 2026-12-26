@@ -1,5 +1,5 @@
 // RENDER3D: what every 3D shader of the layer shares, the built-in one (r3d_mesh_d3d11.hlsl) and the custom ones (`r3d_shader_create`): the constant buffers, the textures and samplers, the vertex input and the instance helpers. The backend compiles this file followed by the shader; a custom shader defines `vs_main` and `ps_main`.
-// Resource contract: b0 Globals, b1 Material (`material_user` is `R3d_Material.user`), t0 instance data (vertex stage), t1 albedo, t2 ramp, t3 to t5 lights, t6 normal map, t7 emissive, t8 occlusion, t9 metal. Instance texels 0-2 transform rows, 3 tint, 4 and 5 tween, 6 and 7 free for a custom shader.
+// Resource contract: b0 Globals, b1 Material (`material_user` is `R3d_Material.user`), t0 instance data (vertex stage), t1 albedo, t2 ramp, t3 to t5 lights, t6 normal map, t7 emissive, t8 occlusion, t9 metal, t10 the sun's shadow map with the compare sampler s3 (`r3d_sun_shadow`). Instance texels 0-2 transform rows, 3 tint, 4 and 5 tween, 6 and 7 free for a custom shader.
 cbuffer Globals : register(b0) {
 	float4x4 view_proj;
 	float4x4 view;
@@ -16,6 +16,9 @@ cbuffer Globals : register(b0) {
 	float4 wind_params;
 	float4 lights;
 	float4 cluster;
+	float4x4 sun_shadow_matrix;
+	float4 sun_shadow_info;
+	float4 sun_shadow_params;
 	float4 user[4];
 };
 
@@ -46,9 +49,24 @@ Texture2D normal_tex : register(t6);
 Texture2D emissive_tex : register(t7);
 Texture2D occlusion_tex : register(t8);
 Texture2D metal_tex : register(t9);
+Texture2D shadow_map : register(t10);
 SamplerState point_smp : register(s0);
 SamplerState linear_smp : register(s1);
 SamplerState nearest_smp : register(s2);
+SamplerComparisonState shadow_smp : register(s3);
+
+float r3d_sun_shadow(float3 world, float3 n, float ndl, float view_depth) {
+	if (sun_shadow_info.x < 0.5 || ndl <= 0.0) return 1.0;
+	float sin_theta = sqrt(max(1.0 - ndl * ndl, 0.0));
+	float4 c = mul(sun_shadow_matrix, float4(world + n * (sun_shadow_info.y * 1.41421 * sin_theta), 1.0));
+	float3 ndc = c.xyz / c.w;
+	float2 uv = float2(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+	if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 1.0;
+	float ref = (ndc.z - sun_shadow_params.x) / (sun_shadow_params.y - sun_shadow_params.x) + sun_shadow_info.z;
+	float lit = shadow_map.SampleCmpLevelZero(shadow_smp, uv, ref);
+	float fade = saturate((view_depth - sun_shadow_params.z) / max(sun_shadow_params.w - sun_shadow_params.z, 0.0001));
+	return lerp(1.0, lit, sun_shadow_info.w * (1.0 - fade));
+}
 
 #define SAMPLE_MATERIAL(tex, uv) (pipeline_params.z > 0.5 ? tex.Sample(nearest_smp, uv) : tex.Sample(linear_smp, uv))
 

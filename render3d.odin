@@ -27,6 +27,11 @@ R3d_State :: struct {
 	frustum: R3d_Frustum,
 	light_textures: ^R3d_Light_Textures,
 	light_stats: R3d_Light_Stats,
+	in_shadow: bool,
+	shadow_ready: bool,
+	shadow_view_proj: Mat4,
+	shadow_info: [4]f32,
+	shadow_params: [4]f32,
 }
 
 @(private="file")
@@ -260,6 +265,52 @@ r3d_reset_stats :: proc() {
 	r3d.stats = {}
 }
 
+r3d_shadow_begin :: proc(camera: R3d_Camera, environment: R3d_Environment) -> bool {
+	assert(!r3d.in_scene, "r3d_shadow_begin inside a scene")
+	r3d.shadow_ready = false
+
+	if environment.shadow.mode == .Off || linalg.length2(environment.sun_direction) < 1e-8 {
+		return false
+	}
+
+	ks := r3d_karl2d_state()
+	draw_current_batch()
+	width, height: int
+
+	if ks.current_render_target == RENDER_TARGET_NONE {
+		width, height = get_screen_width(), get_screen_height()
+	} else {
+		width, height = ks.current_render_target_width, ks.current_render_target_height
+	}
+
+	fit := r3d_shadow_fit(camera, f32(width) / f32(max(height, 1)), environment.sun_direction, environment.shadow)
+	_, _, strength := r3d_shadow_settings(environment.shadow)
+	clip_min, clip_max := ks.rb.get_depth_clip_range()
+	view, projection := r3d_camera_matrices(fit.camera, 1, clip_min, clip_max)
+	globals := r3d_make_globals(fit.camera, environment, view, projection, fit.size, fit.size)
+
+	if !r3d.backend.begin_shadow_pass(r3d.backend_state, fit.size, &globals) {
+		return false
+	}
+
+	r3d.shadow_view_proj = globals.view_proj
+	r3d.shadow_info = {1, fit.texel_world * R3D_SHADOW_NORMAL_OFFSET_TEXELS, R3D_SHADOW_BIAS_TEXELS * fit.texel_world / fit.depth_range, strength}
+	r3d.shadow_params = {clip_min, clip_max, fit.distance * (1 - R3D_SHADOW_FADE), fit.distance}
+	r3d.in_scene = true
+	r3d.in_shadow = true
+	r3d.stats.passes += 1
+	return true
+}
+
+r3d_shadow_end :: proc() {
+	assert(r3d.in_shadow, "r3d_shadow_end without r3d_shadow_begin")
+	r3d.backend.end_shadow_pass(r3d.backend_state)
+	r3d.in_scene = false
+	r3d.in_shadow = false
+	r3d.shadow_ready = true
+	r3d_karl2d_state().draw_call_changes = DRAW_CALL_CHANGE_ALL
+}
+
 r3d_begin_scene :: proc(camera: R3d_Camera, environment: R3d_Environment, lights: []R3d_Light = nil) {
 	assert(!r3d.in_scene, "r3d_begin_scene called twice without r3d_end_scene")
 	ks := r3d_karl2d_state()
@@ -280,6 +331,12 @@ r3d_begin_scene :: proc(camera: R3d_Camera, environment: R3d_Environment, lights
 	globals := r3d_make_globals(camera, environment, view, projection, width, height)
 	r3d.frustum = r3d_frustum_from_view_projection(globals.view_proj, camera.position)
 	r3d.light_stats = {}
+
+	if r3d.shadow_ready && environment.shadow.mode != .Off {
+		globals.sun_shadow_matrix = r3d.shadow_view_proj
+		globals.sun_shadow_info = r3d.shadow_info
+		globals.sun_shadow_params = r3d.shadow_params
+	}
 
 	if len(lights) > 0 {
 		near := camera.near if camera.near > 0 else 0.1
@@ -305,9 +362,10 @@ r3d_scene_frustum :: proc() -> R3d_Frustum {
 }
 
 r3d_end_scene :: proc() {
-	assert(r3d.in_scene, "r3d_end_scene without r3d_begin_scene")
+	assert(r3d.in_scene && !r3d.in_shadow, "r3d_end_scene without r3d_begin_scene")
 	r3d.backend.end_pass(r3d.backend_state)
 	r3d.in_scene = false
+	r3d.shadow_ready = false
 	r3d_karl2d_state().draw_call_changes = DRAW_CALL_CHANGE_ALL
 }
 
@@ -335,10 +393,12 @@ r3d_draw_data :: proc(mesh: R3d_Mesh, material: R3d_Material, data: rawptr, tota
 	assert(r3d.in_scene, "r3d_draw outside r3d_begin_scene / r3d_end_scene")
 	object := hm.get(&r3d.meshes, mesh)
 
-	if object == nil || total == 0 {
+	if object == nil || total == 0 || (r3d.in_shadow && material.blend) {
 		return
 	}
 
+	pass := R3d_Pass.Shadow if r3d.in_shadow else .Main
+	outline := material.outline_width > 0 && material.shader == {} && !r3d.in_shadow
 	ks := r3d_karl2d_state()
 	constants := r3d_make_material_constants(material)
 	shader: R3d_Backend_Shader
@@ -391,12 +451,12 @@ r3d_draw_data :: proc(mesh: R3d_Mesh, material: R3d_Material, data: rawptr, tota
 	done := 0
 
 	if buffer.capacity > 0 {
-		r3d.backend.draw(r3d.backend_state, object.native, .Main, shader, &constants, albedo, ramp, maps, nil, total, buffer)
+		r3d.backend.draw(r3d.backend_state, object.native, pass, shader, &constants, albedo, ramp, maps, nil, total, buffer)
 		r3d.stats.draw_calls += 1
 		r3d.stats.instances += total
 		r3d.stats.triangles += object.native.index_count / 3 * total
 
-		if material.outline_width > 0 && material.shader == {} {
+		if outline {
 			r3d.backend.draw(r3d.backend_state, object.native, .Outline, {}, &constants, albedo, ramp, maps, nil, total, buffer)
 			r3d.stats.draw_calls += 1
 		}
@@ -409,12 +469,12 @@ r3d_draw_data :: proc(mesh: R3d_Mesh, material: R3d_Material, data: rawptr, tota
 		chunk := rawptr(uintptr(data) + uintptr(done * stride))
 		done += count
 
-		r3d.backend.draw(r3d.backend_state, object.native, .Main, shader, &constants, albedo, ramp, maps, chunk, count, {})
+		r3d.backend.draw(r3d.backend_state, object.native, pass, shader, &constants, albedo, ramp, maps, chunk, count, {})
 		r3d.stats.draw_calls += 1
 		r3d.stats.instances += count
 		r3d.stats.triangles += object.native.index_count / 3 * count
 
-		if material.outline_width > 0 && material.shader == {} {
+		if outline {
 			r3d.backend.draw(r3d.backend_state, object.native, .Outline, {}, &constants, albedo, ramp, maps, chunk, count, {})
 			r3d.stats.draw_calls += 1
 		}

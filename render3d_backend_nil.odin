@@ -18,6 +18,8 @@ R3D_BACKEND_NIL :: R3d_Backend_Interface {
 	upload_lights = r3d_nil_upload_lights,
 	begin_pass = r3d_nil_begin_pass,
 	end_pass = r3d_nil_end_pass,
+	begin_shadow_pass = r3d_nil_begin_shadow_pass,
+	end_shadow_pass = r3d_nil_end_shadow_pass,
 	draw = r3d_nil_draw,
 	read_pixels = r3d_nil_read_pixels,
 	timer_begin = r3d_nil_timer_begin,
@@ -28,6 +30,8 @@ R3D_BACKEND_NIL :: R3d_Backend_Interface {
 R3d_Nil_State :: struct {
 	using _: R3d_Backend_State,
 	passes: int,
+	shadow_passes: int,
+	shadow_size: int,
 	draws: [R3d_Pass]int,
 	instances: int,
 	triangles: int,
@@ -76,6 +80,15 @@ r3d_nil_begin_pass :: proc(s: ^R3d_Nil_State, target: Render_Target_Handle, widt
 }
 
 r3d_nil_end_pass :: proc(s: ^R3d_Nil_State) {
+}
+
+r3d_nil_begin_shadow_pass :: proc(s: ^R3d_Nil_State, size: int, globals: ^R3d_Globals) -> bool {
+	s.shadow_passes += 1
+	s.shadow_size = size
+	return true
+}
+
+r3d_nil_end_shadow_pass :: proc(s: ^R3d_Nil_State) {
 }
 
 r3d_nil_create_instance_buffer :: proc(s: ^R3d_Nil_State, capacity: int, instance_texels: int) -> (R3d_Backend_Instance_Buffer, bool) {

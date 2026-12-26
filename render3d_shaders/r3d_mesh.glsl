@@ -63,7 +63,33 @@ float fog_amount(float dist) {
 	return clamp(1.0 - exp2(-fog_params.x * max(dist - fog_params.y, 0.0)), 0.0, 1.0);
 }
 
-#ifdef R3D_OUTLINE
+#if defined(R3D_SHADOW)
+
+void main() {
+	vec4 base = tint * v_instance_tint;
+
+	if (flags.z > 0.0) {
+		if (flags.x > 0.5) {
+			base *= texture(albedo_tex, v_uv);
+		}
+
+		if (flags.y > 0.5) {
+			base *= v_color;
+		}
+
+		if (int(v_tween.y + 0.5) == 2) {
+			base.a *= v_tween.x;
+		}
+
+		if (base.a < flags.z) {
+			discard;
+		}
+	}
+
+	frag_color = vec4(0.0);
+}
+
+#elif defined(R3D_OUTLINE)
 
 void main() {
 	vec3 color = outline_color.rgb;
@@ -173,6 +199,8 @@ void main() {
 			n = -n;
 		}
 
+		vec3 surface_n = n;
+
 		if (normal_params.x > 0.5) {
 			vec3 dp1 = dFdx(v_world_pos);
 			vec3 dp2 = dFdy(v_world_pos);
@@ -204,8 +232,10 @@ void main() {
 		vec3 v = view_vec / max(dist, 0.0001);
 		vec3 l = sun_direction.xyz;
 		float ndl = dot(n, l);
+		float shadowed = r3d_sun_shadow(v_world_pos, surface_n, dot(surface_n, l), v_clip_info.w);
+		float half_lambert = ndl * 0.5 + 0.5;
 
-		float lit = toon_light(ndl * 0.5 + 0.5);
+		float lit = toon_light(mix(min(half_lambert, 0.5), half_lambert, shadowed));
 		float shade = mix(toon.w, 1.0, lit);
 		vec3 ambient = mix(ambient_ground.rgb, ambient_sky.rgb, n.y * 0.5 + 0.5);
 		if (surface_params.x > 0.0) {
@@ -228,7 +258,7 @@ void main() {
 			roughness = clamp(roughness, 0.0, 1.0);
 			vec3 hv = normalize(l + v);
 			float shininess = 4.0 + 252.0 * (1.0 - roughness) * (1.0 - roughness);
-			float highlight = ndl > 0.0 ? pow(clamp(dot(n, hv), 0.0, 1.0), shininess) : 0.0;
+			float highlight = ndl > 0.0 ? pow(clamp(dot(n, hv), 0.0, 1.0), shininess) * shadowed : 0.0;
 			color = color * (1.0 - 0.65 * metallic) + (vec3(0.04 * (1.0 - metallic)) + base.rgb * metallic) * highlight;
 		}
 
@@ -243,7 +273,7 @@ void main() {
 		if (specular.a > 0.0) {
 			vec3 h = normalize(l + v);
 			float s = pow(clamp(dot(n, h), 0.0, 1.0), specular.a);
-			color += specular.rgb * smoothstep(0.5, 0.55, s) * lit;
+			color += specular.rgb * smoothstep(0.5, 0.55, s) * lit * shadowed;
 		}
 
 		float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), max(rim_color.a, 0.001));

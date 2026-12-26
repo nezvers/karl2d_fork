@@ -24,6 +24,8 @@ R3D_BACKEND_WEBGL :: R3d_Backend_Interface {
 	destroy_instance_buffer = r3d_webgl_destroy_instance_buffer,
 	begin_pass = r3d_webgl_begin_pass,
 	end_pass = r3d_webgl_end_pass,
+	begin_shadow_pass = r3d_webgl_begin_shadow_pass,
+	end_shadow_pass = r3d_webgl_end_shadow_pass,
 	draw = r3d_webgl_draw,
 	read_pixels = r3d_webgl_read_pixels,
 	timer_begin = r3d_webgl_timer_begin,
@@ -49,13 +51,17 @@ R3d_WebGL_State :: struct {
 	sampler_point: gl.Sampler,
 	sampler_linear: gl.Sampler,
 	sampler_nearest: gl.Sampler,
-
+	sampler_shadow: gl.Sampler,
+	shadow_texture: gl.Texture,
+	shadow_framebuffer: gl.Framebuffer,
+	shadow_size: int,
 }
 
 // The program of a shader text (the built-in one, or the GLSL of a custom shader) behind the shared prelude
-r3d_webgl_build_program :: proc(shader: string, outline: bool, instance_texels: int = 0) -> (program: gl.Program, ok: bool) {
-	header := "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
-	defines := "#define R3D_OUTLINE\n" if outline else ""
+r3d_webgl_build_program :: proc(shader: string, pass: R3d_Pass, instance_texels: int = 0) -> (program: gl.Program, ok: bool) {
+	header := "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp sampler2DShadow;\n"
+	pass_defines := [R3d_Pass]string{.Main = "", .Outline = "#define R3D_OUTLINE\n", .Shadow = "#define R3D_SHADOW\n"}
+	defines := pass_defines[pass]
 
 	if instance_texels != 0 {
 		defines = strings.concatenate({defines, "#define INSTANCE_TEXELS ", string([]byte{byte('0' + instance_texels)}), "\n"}, context.temp_allocator)
@@ -80,6 +86,7 @@ r3d_webgl_build_program :: proc(shader: string, outline: bool, instance_texels: 
 	gl.Uniform1i(gl.GetUniformLocation(program, "emissive_tex"), 7)
 	gl.Uniform1i(gl.GetUniformLocation(program, "occlusion_tex"), 8)
 	gl.Uniform1i(gl.GetUniformLocation(program, "metal_tex"), 9)
+	gl.Uniform1i(gl.GetUniformLocation(program, "shadow_map"), 10)
 	gl.UniformBlockBinding(program, gl.GetUniformBlockIndex(program, "Globals"), 0)
 	gl.UniformBlockBinding(program, gl.GetUniformBlockIndex(program, "Material"), 1)
 	gl.UseProgram(0)
@@ -92,7 +99,7 @@ r3d_webgl_create_shader :: proc(s: ^R3d_WebGL_State, source: R3d_Shader_Source) 
 		return {}, false
 	}
 
-	program, ok := r3d_webgl_build_program(source.glsl, false, source.instance_texels)
+	program, ok := r3d_webgl_build_program(source.glsl, .Main, source.instance_texels)
 
 	if !ok {
 		log.error("The custom 3D shader failed to build")
@@ -138,7 +145,7 @@ r3d_webgl_init :: proc(s: ^R3d_WebGL_State, rb_state: ^Render_Backend_State, max
 	s.max_instances = max_instances
 
 	for pass in R3d_Pass {
-		program, ok := r3d_webgl_build_program(R3D_MESH_SHADER_WEBGL, pass == .Outline)
+		program, ok := r3d_webgl_build_program(R3D_MESH_SHADER_WEBGL, pass)
 
 		if !ok {
 			log.errorf("The 3D shader for pass %v failed to build", pass)
@@ -196,7 +203,66 @@ r3d_webgl_init :: proc(s: ^R3d_WebGL_State, rb_state: ^Render_Backend_State, max
 	gl.SamplerParameteri(s.sampler_nearest, gl.TEXTURE_WRAP_S, i32(gl.REPEAT))
 	gl.SamplerParameteri(s.sampler_nearest, gl.TEXTURE_WRAP_T, i32(gl.REPEAT))
 
+	s.sampler_shadow = gl.CreateSampler()
+	gl.SamplerParameteri(s.sampler_shadow, gl.TEXTURE_MIN_FILTER, i32(gl.LINEAR))
+	gl.SamplerParameteri(s.sampler_shadow, gl.TEXTURE_MAG_FILTER, i32(gl.LINEAR))
+	gl.SamplerParameteri(s.sampler_shadow, gl.TEXTURE_WRAP_S, i32(gl.CLAMP_TO_EDGE))
+	gl.SamplerParameteri(s.sampler_shadow, gl.TEXTURE_WRAP_T, i32(gl.CLAMP_TO_EDGE))
+	gl.SamplerParameteri(s.sampler_shadow, gl.TEXTURE_COMPARE_MODE, i32(gl.COMPARE_REF_TO_TEXTURE))
+	gl.SamplerParameteri(s.sampler_shadow, gl.TEXTURE_COMPARE_FUNC, i32(gl.GEQUAL))
+
+	s.shadow_framebuffer = gl.CreateFramebuffer()
+	return r3d_webgl_shadow_resize(s, 1)
+}
+
+r3d_webgl_shadow_resize :: proc(s: ^R3d_WebGL_State, size: int) -> bool {
+	if s.shadow_texture != 0 {
+		gl.DeleteTexture(s.shadow_texture)
+	}
+
+	s.shadow_texture = gl.CreateTexture()
+	gl.BindTexture(gl.TEXTURE_2D, s.shadow_texture)
+	gl.TexStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, i32(size), i32(size))
+	gl.BindTexture(gl.TEXTURE_2D, 0)
+	gl.BindFramebuffer(gl.FRAMEBUFFER, s.shadow_framebuffer)
+	gl.FramebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, s.shadow_texture, 0)
+	gl.DrawBuffers({gl.NONE})
+	gl.ReadBuffer(gl.NONE)
+	complete := gl.CheckFramebufferStatus(gl.FRAMEBUFFER) == gl.FRAMEBUFFER_COMPLETE
+	gl.BindFramebuffer(gl.FRAMEBUFFER, 0)
+
+	if !complete {
+		log.errorf("The 3D shadow map of %v texels is not a complete framebuffer", size)
+		return false
+	}
+
+	s.shadow_size = size
 	return true
+}
+
+r3d_webgl_begin_shadow_pass :: proc(s: ^R3d_WebGL_State, size: int, globals: ^R3d_Globals) -> bool {
+	if size != s.shadow_size && !r3d_webgl_shadow_resize(s, size) {
+		return false
+	}
+
+	gl.ActiveTexture(gl.TEXTURE10)
+	gl.BindTexture(gl.TEXTURE_2D, 0)
+	gl.BindFramebuffer(gl.FRAMEBUFFER, s.shadow_framebuffer)
+	gl.Viewport(0, 0, i32(size), i32(size))
+	gl.Disable(gl.SCISSOR_TEST)
+	gl.Disable(gl.BLEND)
+	gl.Enable(gl.DEPTH_TEST)
+	gl.DepthFunc(gl.GEQUAL)
+	gl.DepthMask(true)
+	gl.Clear(u32(gl.DEPTH_BUFFER_BIT))
+	gl.FrontFace(gl.CCW)
+	r3d_webgl_bind_frame(s, globals)
+	return true
+}
+
+r3d_webgl_end_shadow_pass :: proc(s: ^R3d_WebGL_State) {
+	r3d_webgl_end_pass(s)
+	gl.BindFramebuffer(gl.FRAMEBUFFER, 0)
 }
 
 r3d_webgl_shutdown :: proc(s: ^R3d_WebGL_State) {
@@ -216,6 +282,9 @@ r3d_webgl_shutdown :: proc(s: ^R3d_WebGL_State) {
 	gl.DeleteSampler(s.sampler_point)
 	gl.DeleteSampler(s.sampler_linear)
 	gl.DeleteSampler(s.sampler_nearest)
+	gl.DeleteSampler(s.sampler_shadow)
+	gl.DeleteTexture(s.shadow_texture)
+	gl.DeleteFramebuffer(s.shadow_framebuffer)
 }
 
 r3d_webgl_create_mesh :: proc(s: ^R3d_WebGL_State, vertices: []R3d_Vertex, indices: []u32) -> (R3d_Backend_Mesh, bool) {
@@ -295,7 +364,14 @@ r3d_webgl_begin_pass :: proc(s: ^R3d_WebGL_State, target: Render_Target_Handle, 
 	gl.DepthMask(true)
 	gl.Enable(gl.CULL_FACE)
 	gl.FrontFace(gl.CCW)
+	r3d_webgl_bind_frame(s, globals)
+	gl.ActiveTexture(gl.TEXTURE10)
+	gl.BindTexture(gl.TEXTURE_2D, s.shadow_texture)
+	gl.BindSampler(gl.Enum(10), s.sampler_shadow)
+	gl.ActiveTexture(gl.TEXTURE0)
+}
 
+r3d_webgl_bind_frame :: proc(s: ^R3d_WebGL_State, globals: ^R3d_Globals) {
 	gl.BindBuffer(gl.UNIFORM_BUFFER, s.globals_buffer)
 	gl.BufferData(gl.UNIFORM_BUFFER, size_of(R3d_Globals), globals, gl.DYNAMIC_DRAW)
 	gl.BindBuffer(gl.UNIFORM_BUFFER, 0)
@@ -322,7 +398,7 @@ r3d_webgl_begin_pass :: proc(s: ^R3d_WebGL_State, target: Render_Target_Handle, 
 }
 
 r3d_webgl_end_pass :: proc(s: ^R3d_WebGL_State) {
-	for unit in 0 ..< 10 {
+	for unit in 0 ..< 11 {
 		gl.ActiveTexture(gl.Enum(u32(gl.TEXTURE0) + u32(unit)))
 		gl.BindTexture(gl.TEXTURE_2D, 0)
 		gl.BindSampler(gl.Enum(unit), 0)
@@ -402,7 +478,7 @@ r3d_webgl_draw :: proc(
 	gl.BindTexture(gl.TEXTURE_2D, r3d_webgl_native_texture(s, maps.metal))
 	gl.ActiveTexture(gl.TEXTURE0)
 
-	cull_back := pass == .Main
+	cull_back := pass != .Outline
 	gl.CullFace(gl.BACK if cull_back else gl.FRONT)
 
 	material_sampler := s.sampler_nearest if material.pipeline.z > 0.5 else s.sampler_linear
@@ -412,7 +488,7 @@ r3d_webgl_draw :: proc(
 	gl.BindSampler(gl.Enum(8), material_sampler)
 	gl.BindSampler(gl.Enum(9), material_sampler)
 
-	if pass == .Main && material.pipeline.x > 0.5 {
+	if pass == .Shadow || (pass == .Main && material.pipeline.x > 0.5) {
 		gl.Disable(gl.CULL_FACE)
 	} else {
 		gl.Enable(gl.CULL_FACE)

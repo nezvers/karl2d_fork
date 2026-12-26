@@ -24,6 +24,8 @@ R3D_BACKEND_GL :: R3d_Backend_Interface {
 	destroy_instance_buffer = r3d_gl_destroy_instance_buffer,
 	begin_pass = r3d_gl_begin_pass,
 	end_pass = r3d_gl_end_pass,
+	begin_shadow_pass = r3d_gl_begin_shadow_pass,
+	end_shadow_pass = r3d_gl_end_shadow_pass,
 	draw = r3d_gl_draw,
 	read_pixels = r3d_gl_read_pixels,
 	timer_begin = r3d_gl_timer_begin,
@@ -51,13 +53,17 @@ R3d_GL_State :: struct {
 	sampler_point: u32,
 	sampler_linear: u32,
 	sampler_nearest: u32,
-
+	sampler_shadow: u32,
+	shadow_texture: u32,
+	shadow_framebuffer: u32,
+	shadow_size: int,
 }
 
 // The program of a shader text (the built-in one, or the GLSL of a custom shader) behind the shared prelude
-r3d_gl_build_program :: proc(shader: string, outline: bool, instance_texels: int = 0) -> (program: u32, ok: bool) {
+r3d_gl_build_program :: proc(shader: string, pass: R3d_Pass, instance_texels: int = 0) -> (program: u32, ok: bool) {
 	header := "#version 330 core\n"
-	defines := "#define R3D_OUTLINE\n" if outline else ""
+	pass_defines := [R3d_Pass]string{.Main = "", .Outline = "#define R3D_OUTLINE\n", .Shadow = "#define R3D_SHADOW\n"}
+	defines := pass_defines[pass]
 
 	if instance_texels != 0 {
 		defines = strings.concatenate({defines, "#define INSTANCE_TEXELS ", string([]byte{byte('0' + instance_texels)}), "\n"}, context.temp_allocator)
@@ -82,6 +88,7 @@ r3d_gl_build_program :: proc(shader: string, outline: bool, instance_texels: int
 	gl.Uniform1i(gl.GetUniformLocation(program, "emissive_tex"), 7)
 	gl.Uniform1i(gl.GetUniformLocation(program, "occlusion_tex"), 8)
 	gl.Uniform1i(gl.GetUniformLocation(program, "metal_tex"), 9)
+	gl.Uniform1i(gl.GetUniformLocation(program, "shadow_map"), 10)
 	gl.UniformBlockBinding(program, gl.GetUniformBlockIndex(program, "Globals"), 0)
 	gl.UniformBlockBinding(program, gl.GetUniformBlockIndex(program, "Material"), 1)
 	gl.UseProgram(0)
@@ -94,7 +101,7 @@ r3d_gl_create_shader :: proc(s: ^R3d_GL_State, source: R3d_Shader_Source) -> (R3
 		return {}, false
 	}
 
-	program, ok := r3d_gl_build_program(source.glsl, false, source.instance_texels)
+	program, ok := r3d_gl_build_program(source.glsl, .Main, source.instance_texels)
 
 	if !ok {
 		log.error("The custom 3D shader failed to build")
@@ -140,7 +147,7 @@ r3d_gl_init :: proc(s: ^R3d_GL_State, rb_state: ^Render_Backend_State, max_insta
 	s.max_instances = max_instances
 
 	for pass in R3d_Pass {
-		program, ok := r3d_gl_build_program(R3D_MESH_SHADER_GL, pass == .Outline)
+		program, ok := r3d_gl_build_program(R3D_MESH_SHADER_GL, pass)
 
 		if !ok {
 			log.errorf("The 3D shader for pass %v failed to build", pass)
@@ -198,7 +205,62 @@ r3d_gl_init :: proc(s: ^R3d_GL_State, rb_state: ^Render_Backend_State, max_insta
 	gl.SamplerParameteri(s.sampler_nearest, gl.TEXTURE_WRAP_S, gl.REPEAT)
 	gl.SamplerParameteri(s.sampler_nearest, gl.TEXTURE_WRAP_T, gl.REPEAT)
 
+	gl.GenSamplers(1, &s.sampler_shadow)
+	gl.SamplerParameteri(s.sampler_shadow, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+	gl.SamplerParameteri(s.sampler_shadow, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+	gl.SamplerParameteri(s.sampler_shadow, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+	gl.SamplerParameteri(s.sampler_shadow, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+	gl.SamplerParameteri(s.sampler_shadow, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE)
+	gl.SamplerParameteri(s.sampler_shadow, gl.TEXTURE_COMPARE_FUNC, gl.GEQUAL)
+
+	gl.GenTextures(1, &s.shadow_texture)
+	gl.GenFramebuffers(1, &s.shadow_framebuffer)
+	return r3d_gl_shadow_resize(s, 1)
+}
+
+r3d_gl_shadow_resize :: proc(s: ^R3d_GL_State, size: int) -> bool {
+	gl.BindTexture(gl.TEXTURE_2D, s.shadow_texture)
+	gl.TexImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT32F, i32(size), i32(size), 0, gl.DEPTH_COMPONENT, gl.FLOAT, nil)
+	gl.BindTexture(gl.TEXTURE_2D, 0)
+	gl.BindFramebuffer(gl.FRAMEBUFFER, s.shadow_framebuffer)
+	gl.FramebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, s.shadow_texture, 0)
+	gl.DrawBuffer(gl.NONE)
+	gl.ReadBuffer(gl.NONE)
+	complete := gl.CheckFramebufferStatus(gl.FRAMEBUFFER) == gl.FRAMEBUFFER_COMPLETE
+	gl.BindFramebuffer(gl.FRAMEBUFFER, 0)
+
+	if !complete {
+		log.errorf("The 3D shadow map of %v texels is not a complete framebuffer", size)
+		return false
+	}
+
+	s.shadow_size = size
 	return true
+}
+
+r3d_gl_begin_shadow_pass :: proc(s: ^R3d_GL_State, size: int, globals: ^R3d_Globals) -> bool {
+	if size != s.shadow_size && !r3d_gl_shadow_resize(s, size) {
+		return false
+	}
+
+	gl.ActiveTexture(gl.TEXTURE10)
+	gl.BindTexture(gl.TEXTURE_2D, 0)
+	gl.BindFramebuffer(gl.FRAMEBUFFER, s.shadow_framebuffer)
+	gl.Viewport(0, 0, i32(size), i32(size))
+	gl.Disable(gl.SCISSOR_TEST)
+	gl.Disable(gl.BLEND)
+	gl.Enable(gl.DEPTH_TEST)
+	gl.DepthFunc(gl.GEQUAL)
+	gl.DepthMask(true)
+	gl.Clear(gl.DEPTH_BUFFER_BIT)
+	gl.FrontFace(gl.CCW)
+	r3d_gl_bind_frame(s, globals)
+	return true
+}
+
+r3d_gl_end_shadow_pass :: proc(s: ^R3d_GL_State) {
+	r3d_gl_end_pass(s)
+	gl.BindFramebuffer(gl.FRAMEBUFFER, 0)
 }
 
 r3d_gl_shutdown :: proc(s: ^R3d_GL_State) {
@@ -214,6 +276,9 @@ r3d_gl_shutdown :: proc(s: ^R3d_GL_State) {
 	gl.DeleteSamplers(1, &s.sampler_point)
 	gl.DeleteSamplers(1, &s.sampler_linear)
 	gl.DeleteSamplers(1, &s.sampler_nearest)
+	gl.DeleteSamplers(1, &s.sampler_shadow)
+	gl.DeleteTextures(1, &s.shadow_texture)
+	gl.DeleteFramebuffers(1, &s.shadow_framebuffer)
 
 	if s.timer_queries[0] != 0 {
 		gl.DeleteQueries(R3D_TIMER_QUERIES, &s.timer_queries[0])
@@ -300,7 +365,14 @@ r3d_gl_begin_pass :: proc(s: ^R3d_GL_State, target: Render_Target_Handle, width,
 	gl.DepthMask(true)
 	gl.Enable(gl.CULL_FACE)
 	gl.FrontFace(gl.CCW)
+	r3d_gl_bind_frame(s, globals)
+	gl.ActiveTexture(gl.TEXTURE10)
+	gl.BindTexture(gl.TEXTURE_2D, s.shadow_texture)
+	gl.BindSampler(10, s.sampler_shadow)
+	gl.ActiveTexture(gl.TEXTURE0)
+}
 
+r3d_gl_bind_frame :: proc(s: ^R3d_GL_State, globals: ^R3d_Globals) {
 	gl.BindBuffer(gl.UNIFORM_BUFFER, s.globals_buffer)
 	gl.BufferData(gl.UNIFORM_BUFFER, size_of(R3d_Globals), globals, gl.DYNAMIC_DRAW)
 	gl.BindBuffer(gl.UNIFORM_BUFFER, 0)
@@ -327,7 +399,7 @@ r3d_gl_begin_pass :: proc(s: ^R3d_GL_State, target: Render_Target_Handle, width,
 }
 
 r3d_gl_end_pass :: proc(s: ^R3d_GL_State) {
-	for unit in 0 ..< 10 {
+	for unit in 0 ..< 11 {
 		gl.ActiveTexture(u32(gl.TEXTURE0 + unit))
 		gl.BindTexture(gl.TEXTURE_2D, 0)
 		gl.BindSampler(u32(unit), 0)
@@ -407,7 +479,7 @@ r3d_gl_draw :: proc(
 	gl.BindTexture(gl.TEXTURE_2D, r3d_gl_native_texture(s, maps.metal))
 	gl.ActiveTexture(gl.TEXTURE0)
 
-	cull_back := pass == .Main
+	cull_back := pass != .Outline
 	gl.CullFace(gl.BACK if cull_back else gl.FRONT)
 
 	material_sampler := s.sampler_nearest if material.pipeline.z > 0.5 else s.sampler_linear
@@ -417,7 +489,7 @@ r3d_gl_draw :: proc(
 	gl.BindSampler(8, material_sampler)
 	gl.BindSampler(9, material_sampler)
 
-	if pass == .Main && material.pipeline.x > 0.5 {
+	if pass == .Shadow || (pass == .Main && material.pipeline.x > 0.5) {
 		gl.Disable(gl.CULL_FACE)
 	} else {
 		gl.Enable(gl.CULL_FACE)
