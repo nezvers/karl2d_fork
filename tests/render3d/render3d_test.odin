@@ -505,6 +505,7 @@ test_the_shadow_fit_holds_the_view_and_moves_by_whole_texels :: proc(t: ^testing
 	fit := k2.r3d_shadow_fit(camera, 16.0 / 9.0, sun, shadow)
 	testing.expect_value(t, fit.size, k2.R3D_SHADOW_SIZE)
 	testing.expect_value(t, fit.distance, f32(k2.R3D_SHADOW_DISTANCE))
+	testing.expect(t, fit.reach >= fit.distance && fit.reach <= fit.distance + fit.camera.ortho_height, "shadows fade where the map ends along the view, never before the distance")
 	testing.expect(t, fit.camera.orthographic)
 	testing.expect(t, abs(fit.texel_world - fit.camera.ortho_height / f32(fit.size)) < 1e-5)
 

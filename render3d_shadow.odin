@@ -13,6 +13,7 @@ R3d_Shadow_Fit :: struct {
 	texel_world: f32,
 	depth_range: f32,
 	distance: f32,
+	reach: f32,
 	size: int,
 }
 
@@ -87,6 +88,7 @@ r3d_shadow_fit :: proc(camera: R3d_Camera, aspect: f32, sun_direction: Vec3, sha
 	fit.texel_world = step
 	fit.depth_range = fit.camera.far - fit.camera.near
 	fit.distance = far
+	fit.reach = max(linalg.dot(center - camera.position, linalg.normalize(camera.target - camera.position)) + radius, far)
 	fit.size = size
 	return fit
 }
