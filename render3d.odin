@@ -295,7 +295,7 @@ r3d_shadow_begin :: proc(camera: R3d_Camera, environment: R3d_Environment) -> bo
 
 	r3d.shadow_view_proj = globals.view_proj
 	r3d.shadow_info = {1, fit.texel_world * R3D_SHADOW_NORMAL_OFFSET_TEXELS, R3D_SHADOW_BIAS_TEXELS * fit.texel_world / fit.depth_range, strength}
-	r3d.shadow_params = {clip_min, clip_max, fit.distance * (1 - R3D_SHADOW_FADE), fit.distance}
+	r3d.shadow_params = {clip_min, clip_max, fit.reach * (1 - R3D_SHADOW_FADE), fit.reach}
 	r3d.in_scene = true
 	r3d.in_shadow = true
 	r3d.stats.passes += 1
