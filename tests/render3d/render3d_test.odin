@@ -404,7 +404,7 @@ test_light_binning_edge_cases :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_a_custom_shader_is_created_drawn_with_user_values_and_destroyed :: proc(t: ^testing.T) {
+test_a_custom_shader_is_created_drawn_with_user_values_and_destroyed_and_a_short_read_refused :: proc(t: ^testing.T) {
 	k2.init(64, 64, "custom shader test", options = {depth_test = true})
 	defer k2.shutdown()
 	if !testing.expect(t, k2.r3d_init()) { return }
@@ -432,6 +432,14 @@ test_a_custom_shader_is_created_drawn_with_user_values_and_destroyed :: proc(t: 
 	k2.r3d_end_scene()
 	stats := k2.r3d_stats()
 	testing.expect_value(t, stats.draw_calls, 2)
+
+	target := k2.create_render_texture(32, 16)
+	short: [16]u8
+	width, height, read_ok := k2.r3d_read_pixels_into(target, short[:])
+	testing.expect(t, !read_ok, "a buffer shorter than the target is refused")
+	testing.expect_value(t, width, 32)
+	testing.expect_value(t, height, 16)
+	k2.destroy_render_texture(target)
 
 	k2.r3d_shader_destroy(shader)
 	// a destroyed shader draws nothing instead of falling back to the built-in one
@@ -648,3 +656,4 @@ test_instance_pieces_cover_a_range_row_by_row :: proc(t: ^testing.T) {
 		}
 	}
 }
+
