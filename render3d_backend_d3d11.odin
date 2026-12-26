@@ -27,6 +27,7 @@ R3D_BACKEND_D3D11 :: R3d_Backend_Interface {
 	end_pass = r3d_d3d11_end_pass,
 	begin_shadow_pass = r3d_d3d11_begin_shadow_pass,
 	end_shadow_pass = r3d_d3d11_end_shadow_pass,
+	shadow_viewport = r3d_d3d11_shadow_viewport,
 	draw = r3d_d3d11_draw,
 	read_pixels = r3d_d3d11_read_pixels,
 	timer_begin = r3d_d3d11_timer_begin,
@@ -927,4 +928,10 @@ r3d_d3d11_timer_poll :: proc(s: ^R3d_D3D11_State) -> (ms: f32, ok: bool) {
 	}
 
 	return s.timer.last_ms, s.timer.ready
+}
+
+r3d_d3d11_shadow_viewport :: proc(s: ^R3d_D3D11_State, x, y, size: int, globals: ^R3d_Globals) {
+	viewport := d3d11.VIEWPORT {f32(x), f32(y), f32(size), f32(size), 0, 1}
+	s.rb.device_context->RSSetViewports(1, &viewport)
+	r3d_d3d11_bind_frame(s, globals)
 }

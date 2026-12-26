@@ -1,4 +1,4 @@
-// RENDER3D: toon lit scene with rim light, outlines, fog and sun shadows, many instances per draw call. Build with -define:R3D_SCREENSHOT=out.png -define:R3D_FRAMES=30 to render a few frames, write the last one as a PNG and exit.
+// RENDER3D: toon lit scene with rim light, outlines, fog and cascaded sun shadows, many instances per draw call. Build with -define:R3D_SCREENSHOT=out.png -define:R3D_FRAMES=30 to render a few frames, write the last one as a PNG and exit.
 package karl2d_toon_scene_example
 
 import k2 "../.."
@@ -113,10 +113,14 @@ step :: proc() -> bool {
 	environment.sun_direction = {math.cos(t * 0.4), 0.9, math.sin(t * 0.4)}
 	environment.fog_density = 0.012
 	environment.fog_start = 14
-	environment.shadow.mode = .Simple
+	environment.shadow = {mode = .Cascaded, distance = 40}
 
 	if k2.r3d_shadow_begin(camera, environment) {
-		draw_world(t)
+		for cascade in 0 ..< k2.r3d_shadow_cascades() {
+			k2.r3d_shadow_cascade(cascade)
+			draw_world(t)
+		}
+
 		k2.r3d_shadow_end()
 	}
 

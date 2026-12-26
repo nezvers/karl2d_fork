@@ -1,5 +1,5 @@
 // RENDER3D: what every 3D shader of the layer shares, the built-in one (r3d_mesh.glsl) and the custom ones (`r3d_shader_create`): the macros, the uniform blocks, the samplers, the vertex attributes and the instance helpers. The backend prepends the version header and R3D_VERTEX or R3D_FRAGMENT (R3D_OUTLINE for the outline pass of the built-in one), then this file, then the shader.
-// Resource contract: block 0 Globals, block 1 Material (`material_user` is `R3d_Material.user`), unit 0 instance data (vertex stage), 1 albedo, 2 ramp, 3 to 5 lights, 6 normal map, 7 emissive, 8 occlusion, 9 metal, 10 the sun's shadow map (a depth texture with a compare sampler, `r3d_sun_shadow`). Instance texels 0-2 transform rows, 3 tint, 4 and 5 tween, 6 and 7 free for a custom shader.
+// Resource contract: block 0 Globals, block 1 Material (`material_user` is `R3d_Material.user`), unit 0 instance data (vertex stage), 1 albedo, 2 ramp, 3 to 5 lights, 6 normal map, 7 emissive, 8 occlusion, 9 metal, 10 the sun's shadow map (a depth texture with a compare sampler; `r3d_sun_shadow`, or a kernel of its own from `r3d_sun_shadow_cascade` and `r3d_sun_shadow_coord`; cascades lie in its quadrants). Instance texels 0-2 transform rows, 3 tint, 4 and 5 tween, 6 and 7 free for a custom shader.
 
 #ifdef R3D_VERTEX
 #define VARYING out
@@ -25,9 +25,12 @@ layout(std140) uniform Globals {
 	vec4 wind_params;
 	vec4 lights;
 	vec4 cluster;
-	mat4 sun_shadow_matrix;
+	mat4 sun_shadow_matrices[4];
 	vec4 sun_shadow_info;
 	vec4 sun_shadow_params;
+	vec4 sun_shadow_splits;
+	vec4 sun_shadow_texels;
+	vec4 sun_shadow_biases;
 	vec4 user[4];
 };
 
@@ -127,15 +130,43 @@ vec3 wind_offset(vec3 world, float local_y, float phase) {
 #endif
 
 #ifdef R3D_FRAGMENT
+int r3d_sun_shadow_cascade(float view_depth) {
+	int last = int(sun_shadow_info.x + 0.5) - 1;
+	int c = 0;
+	if (c < last && view_depth > sun_shadow_splits.x) c = 1;
+	if (c < last && view_depth > sun_shadow_splits.y) c = 2;
+	if (c < last && view_depth > sun_shadow_splits.z) c = 3;
+	return c;
+}
+
+vec4 r3d_sun_shadow_coord(int c, vec3 world) {
+	vec4 clip = sun_shadow_matrices[c] * vec4(world, 1.0);
+	vec3 ndc = clip.xyz / clip.w;
+	vec2 uv = ndc.xy * 0.5 + 0.5;
+	float inside = (uv.x >= 0.0 && uv.y >= 0.0 && uv.x <= 1.0 && uv.y <= 1.0) ? 1.0 : 0.0;
+	float edge = 0.5 * sun_shadow_info.y / sun_shadow_info.z;
+	uv = (clamp(uv, edge, 1.0 - edge) + vec2(float(c % 2), float(c / 2))) * sun_shadow_info.z;
+	float ref = (ndc.z - sun_shadow_params.x) / (sun_shadow_params.y - sun_shadow_params.x) + sun_shadow_biases[c];
+	return vec4(uv, ref, inside);
+}
+
+float r3d_sun_shadow_lookup(int c, vec3 world, vec3 n, float sin_theta) {
+	vec4 coord = r3d_sun_shadow_coord(c, world + n * (sun_shadow_texels[c] * 2.12132 * sin_theta));
+	if (coord.w < 0.5) return 1.0;
+	return textureLod(shadow_map, coord.xyz, 0.0);
+}
+
 float r3d_sun_shadow(vec3 world, vec3 n, float ndl, float view_depth) {
 	if (sun_shadow_info.x < 0.5 || ndl <= 0.0) return 1.0;
 	float sin_theta = sqrt(max(1.0 - ndl * ndl, 0.0));
-	vec4 c = sun_shadow_matrix * vec4(world + n * (sun_shadow_info.y * 1.41421 * sin_theta), 1.0);
-	vec3 ndc = c.xyz / c.w;
-	vec2 uv = ndc.xy * 0.5 + 0.5;
-	if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 1.0;
-	float ref = (ndc.z - sun_shadow_params.x) / (sun_shadow_params.y - sun_shadow_params.x) + sun_shadow_info.z;
-	float lit = texture(shadow_map, vec3(uv, ref));
+	int c = r3d_sun_shadow_cascade(view_depth);
+	float lit = r3d_sun_shadow_lookup(c, world, n, sin_theta);
+	if (c < int(sun_shadow_info.x + 0.5) - 1) {
+		float far_z = sun_shadow_splits[c];
+		float near_z = c > 0 ? sun_shadow_splits[max(c - 1, 0)] : 0.0;
+		float start = far_z - (far_z - near_z) * 0.1;
+		if (view_depth > start) lit = mix(lit, r3d_sun_shadow_lookup(min(c + 1, 3), world, n, sin_theta), (view_depth - start) / max(far_z - start, 0.0001));
+	}
 	float fade = clamp((view_depth - sun_shadow_params.z) / max(sun_shadow_params.w - sun_shadow_params.z, 0.0001), 0.0, 1.0);
 	return mix(1.0, lit, sun_shadow_info.w * (1.0 - fade));
 }
