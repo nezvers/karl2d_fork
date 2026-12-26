@@ -61,6 +61,22 @@ R3d_Camera :: struct {
 	ortho_height: f32,
 }
 
+R3d_Shadow_Mode :: enum u8 {
+	Off,
+	Simple,
+}
+
+R3d_Shadow :: struct {
+	mode: R3d_Shadow_Mode,
+	distance: f32,
+	size: int,
+	strength: f32,
+}
+
+R3D_SHADOW_DISTANCE :: 30
+R3D_SHADOW_SIZE :: 2048
+R3D_SHADOW_CASTER_MARGIN :: 50
+
 R3d_Environment :: struct {
 	sun_direction: Vec3,
 	sun_color: Vec3,
@@ -75,6 +91,7 @@ R3d_Environment :: struct {
 	wind_frequency: f32,
 	wind_gust: f32,
 	time_override: Maybe(f32),
+	shadow: R3d_Shadow,
 	user: [4][4]f32,
 }
 
@@ -134,6 +151,9 @@ R3d_Globals :: struct #align(16) {
 	wind_params: [4]f32,
 	lights: [4]f32,
 	cluster: [4]f32,
+	sun_shadow_matrix: matrix[4,4]f32,
+	sun_shadow_info: [4]f32,
+	sun_shadow_params: [4]f32,
 	user: [4][4]f32,
 }
 
@@ -167,6 +187,7 @@ R3d_Backend_Maps :: struct {
 R3d_Pass :: enum {
 	Main,
 	Outline,
+	Shadow,
 }
 
 R3d_Backend_Mesh :: struct {

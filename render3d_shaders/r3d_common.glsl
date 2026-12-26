@@ -1,5 +1,5 @@
 // RENDER3D: what every 3D shader of the layer shares, the built-in one (r3d_mesh.glsl) and the custom ones (`r3d_shader_create`): the macros, the uniform blocks, the samplers, the vertex attributes and the instance helpers. The backend prepends the version header and R3D_VERTEX or R3D_FRAGMENT (R3D_OUTLINE for the outline pass of the built-in one), then this file, then the shader.
-// Resource contract: block 0 Globals, block 1 Material (`material_user` is `R3d_Material.user`), unit 0 instance data (vertex stage), 1 albedo, 2 ramp, 3 to 5 lights, 6 normal map, 7 emissive, 8 occlusion, 9 metal. Instance texels 0-2 transform rows, 3 tint, 4 and 5 tween, 6 and 7 free for a custom shader.
+// Resource contract: block 0 Globals, block 1 Material (`material_user` is `R3d_Material.user`), unit 0 instance data (vertex stage), 1 albedo, 2 ramp, 3 to 5 lights, 6 normal map, 7 emissive, 8 occlusion, 9 metal, 10 the sun's shadow map (a depth texture with a compare sampler, `r3d_sun_shadow`). Instance texels 0-2 transform rows, 3 tint, 4 and 5 tween, 6 and 7 free for a custom shader.
 
 #ifdef R3D_VERTEX
 #define VARYING out
@@ -25,6 +25,9 @@ layout(std140) uniform Globals {
 	vec4 wind_params;
 	vec4 lights;
 	vec4 cluster;
+	mat4 sun_shadow_matrix;
+	vec4 sun_shadow_info;
+	vec4 sun_shadow_params;
 	vec4 user[4];
 };
 
@@ -55,6 +58,7 @@ uniform sampler2D normal_tex;
 uniform sampler2D emissive_tex;
 uniform sampler2D occlusion_tex;
 uniform sampler2D metal_tex;
+uniform sampler2DShadow shadow_map;
 
 // a custom shader of a smaller instance size gets INSTANCE_TEXELS defined by the backend before this file (R3d_Shader_Source.instance_texels)
 #ifndef INSTANCE_TEXELS
@@ -119,5 +123,20 @@ vec3 wind_offset(vec3 world, float local_y, float phase) {
 	float t = time.x * wind.w;
 	float w = sin(t + dot(world.xz, wind.xz) * 0.6 + phase) + 0.5 * wind_params.x * sin(t * 2.3 + world.x * 0.9 + phase * 1.7);
 	return wind.xyz * (w * bend);
+}
+#endif
+
+#ifdef R3D_FRAGMENT
+float r3d_sun_shadow(vec3 world, vec3 n, float ndl, float view_depth) {
+	if (sun_shadow_info.x < 0.5 || ndl <= 0.0) return 1.0;
+	float sin_theta = sqrt(max(1.0 - ndl * ndl, 0.0));
+	vec4 c = sun_shadow_matrix * vec4(world + n * (sun_shadow_info.y * 1.41421 * sin_theta), 1.0);
+	vec3 ndc = c.xyz / c.w;
+	vec2 uv = ndc.xy * 0.5 + 0.5;
+	if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 1.0;
+	float ref = (ndc.z - sun_shadow_params.x) / (sun_shadow_params.y - sun_shadow_params.x) + sun_shadow_info.z;
+	float lit = texture(shadow_map, vec3(uv, ref));
+	float fade = clamp((view_depth - sun_shadow_params.z) / max(sun_shadow_params.w - sun_shadow_params.z, 0.0001), 0.0, 1.0);
+	return mix(1.0, lit, sun_shadow_info.w * (1.0 - fade));
 }
 #endif

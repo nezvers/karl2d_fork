@@ -476,6 +476,74 @@ test_a_custom_shader_is_created_drawn_with_user_values_and_destroyed :: proc(t: 
 	k2.r3d_end_scene()
 	testing.expect_value(t, k2.r3d_stats().draw_calls, 4)
 	k2.r3d_shader_destroy(packed_shader)
+
+	k2.r3d_reset_stats()
+	material = k2.r3d_material_default()
+	material.outline_width = 2
+	blended := material
+	blended.blend = true
+	environment := k2.r3d_environment_default()
+	testing.expect(t, !k2.r3d_shadow_begin(camera, environment), "shadows are off by default")
+	environment.shadow.mode = .Simple
+	testing.expect(t, k2.r3d_shadow_begin(camera, environment))
+	k2.r3d_draw(cube, material, {k2.r3d_instance({0, 0, 0})})
+	k2.r3d_draw(cube, blended, {k2.r3d_instance({0, 0, 0})})
+	k2.r3d_shadow_end()
+	testing.expect_value(t, k2.r3d_stats().draw_calls, 1)
+	k2.r3d_begin_scene(camera, environment)
+	k2.r3d_draw(cube, material, {k2.r3d_instance({0, 0, 0})})
+	k2.r3d_end_scene()
+	testing.expect_value(t, k2.r3d_stats().draw_calls, 3)
+	testing.expect_value(t, k2.r3d_stats().passes, 2)
+}
+
+@(test)
+test_the_shadow_fit_holds_the_view_and_moves_by_whole_texels :: proc(t: ^testing.T) {
+	camera := k2.R3d_Camera {position = {3, 6, 12}, target = {0, 1, 0}, fov_y_degrees = 55, near = 0.1}
+	shadow := k2.R3d_Shadow {mode = .Simple}
+	sun := k2.Vec3{0.4, 0.9, 0.3}
+	fit := k2.r3d_shadow_fit(camera, 16.0 / 9.0, sun, shadow)
+	testing.expect_value(t, fit.size, k2.R3D_SHADOW_SIZE)
+	testing.expect_value(t, fit.distance, f32(k2.R3D_SHADOW_DISTANCE))
+	testing.expect(t, fit.camera.orthographic)
+	testing.expect(t, abs(fit.texel_world - fit.camera.ortho_height / f32(fit.size)) < 1e-5)
+
+	for clip in ([][2]f32{{-1, 1}, {0, 1}}) {
+		view, projection := k2.r3d_camera_matrices(fit.camera, 1, clip.x, clip.y)
+		light := projection * view
+		corners := k2.r3d_shadow_view_corners(camera, 16.0 / 9.0, camera.near, fit.distance)
+		for corner in corners {
+			c := light * k2.Vec4{corner.x, corner.y, corner.z, 1}
+			ndc := c.xyz / c.w
+			testing.expectf(t, abs(ndc.x) <= 1.0001 && abs(ndc.y) <= 1.0001, "corner %v leaves the map at %v", corner, ndc)
+			depth := (ndc.z - clip.x) / (clip.y - clip.x)
+			testing.expectf(t, depth > 0 && depth < 1, "corner %v has the light depth %v", corner, depth)
+		}
+	}
+
+	light_forward := -linalg.normalize(sun)
+	light_right := linalg.normalize(linalg.cross(light_forward, k2.Vec3{0, 1, 0}))
+	light_up := linalg.cross(light_right, light_forward)
+	for step in 1 ..< 20 {
+		moved := camera
+		moved.position += {f32(step) * 0.013, 0, f32(step) * 0.007}
+		moved.target += {f32(step) * 0.013, 0, f32(step) * 0.007}
+		next := k2.r3d_shadow_fit(moved, 16.0 / 9.0, sun, shadow)
+		testing.expect(t, abs(next.texel_world - fit.texel_world) < 1e-5)
+		delta := next.camera.target - fit.camera.target
+		for axis in ([]k2.Vec3{light_right, light_up}) {
+			texels := linalg.dot(delta, axis) / fit.texel_world
+			testing.expectf(t, abs(texels - math.round(texels)) < 0.02, "the map moved by %v texels", texels)
+		}
+	}
+
+	shadow.distance = 12
+	shadow.size = 1024
+	small := k2.r3d_shadow_fit(camera, 16.0 / 9.0, sun, shadow)
+	testing.expect_value(t, small.size, 1024)
+	testing.expect(t, small.camera.ortho_height < fit.camera.ortho_height)
+	straight_down := k2.r3d_shadow_fit(camera, 1, {0, 1, 0}, shadow)
+	testing.expect(t, straight_down.camera.ortho_height > 0 && straight_down.camera.up == {0, 0, 1})
 }
 
 @(test)

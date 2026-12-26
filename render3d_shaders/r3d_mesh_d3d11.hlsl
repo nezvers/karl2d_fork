@@ -151,6 +151,8 @@ float4 ps_main(VS_OUT i) : SV_Target {
 			n = -n;
 		}
 
+		float3 surface_n = n;
+
 		if (normal_params.x > 0.5) {
 			float3 dp1 = ddx(i.world_pos);
 			float3 dp2 = ddy(i.world_pos);
@@ -182,8 +184,10 @@ float4 ps_main(VS_OUT i) : SV_Target {
 		float3 v = view_vec / max(dist, 0.0001);
 		float3 l = sun_direction.xyz;
 		float ndl = dot(n, l);
+		float shadowed = r3d_sun_shadow(i.world_pos, surface_n, dot(surface_n, l), i.clip_info.w);
+		float half_lambert = ndl * 0.5 + 0.5;
 
-		float lit = toon_light(ndl * 0.5 + 0.5);
+		float lit = toon_light(lerp(min(half_lambert, 0.5), half_lambert, shadowed));
 		float shade = lerp(toon.w, 1.0, lit);
 		float3 ambient = lerp(ambient_ground.rgb, ambient_sky.rgb, n.y * 0.5 + 0.5);
 		if (surface_params.x > 0.0) {
@@ -206,7 +210,7 @@ float4 ps_main(VS_OUT i) : SV_Target {
 			roughness = clamp(roughness, 0.0, 1.0);
 			float3 hv = normalize(l + v);
 			float shininess = 4.0 + 252.0 * (1.0 - roughness) * (1.0 - roughness);
-			float highlight = ndl > 0.0 ? pow(clamp(dot(n, hv), 0.0, 1.0), shininess) : 0.0;
+			float highlight = ndl > 0.0 ? pow(clamp(dot(n, hv), 0.0, 1.0), shininess) * shadowed : 0.0;
 			color = color * (1.0 - 0.65 * metallic) + (float3(0.04 * (1.0 - metallic), 0.04 * (1.0 - metallic), 0.04 * (1.0 - metallic)) + base.rgb * metallic) * highlight;
 		}
 
@@ -221,7 +225,7 @@ float4 ps_main(VS_OUT i) : SV_Target {
 		if (specular.a > 0.0) {
 			float3 h = normalize(l + v);
 			float s = pow(saturate(dot(n, h)), specular.a);
-			color += specular.rgb * smoothstep(0.5, 0.55, s) * lit;
+			color += specular.rgb * smoothstep(0.5, 0.55, s) * lit * shadowed;
 		}
 
 		float rim = pow(1.0 - saturate(dot(n, v)), max(rim_color.a, 0.001));
@@ -239,6 +243,30 @@ float4 ps_main(VS_OUT i) : SV_Target {
 	}
 
 	return pipeline_params.y > 1.5 && pipeline_params.y < 2.5 ? float4(color * base.a, base.a) : float4(color, base.a);
+}
+
+float4 ps_shadow(VS_OUT i) : SV_Target {
+	float4 base = tint * i.instance_tint;
+
+	if (flags.z > 0.0) {
+		if (flags.x > 0.5) {
+			base *= SAMPLE_MATERIAL(albedo_tex, i.uv);
+		}
+
+		if (flags.y > 0.5) {
+			base *= i.color;
+		}
+
+		if (int(i.tween.y + 0.5) == 2) {
+			base.a *= i.tween.x;
+		}
+
+		if (base.a < flags.z) {
+			discard;
+		}
+	}
+
+	return float4(0.0, 0.0, 0.0, 0.0);
 }
 
 float4 ps_outline(VS_OUT i) : SV_Target {
