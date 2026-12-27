@@ -5,7 +5,7 @@ The branch `render3d` of https://github.com/nezvers/karl2d_fork (the only branch
 and the 3D layer on top of them (the `RENDER3D:` commits, see `RENDER3D.md`). Every change is its own commit
 and every changed line is marked with `// ODIN_PLUG:` so rebasing on upstream stays easy.
 
-Upstream base: `c953805` (Fix bit-set-transmute compile error)
+Upstream base: `2d3e1cd` (Update README.md)
 
 ## Changes
 
