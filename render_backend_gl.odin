@@ -592,8 +592,9 @@ gl_create_render_texture :: proc(
 	format: Pixel_Format, // ODIN_PLUG: render texture format
 ) -> (Render_Backend_Texture, Render_Target_Handle, bool) {
 	@(static, rodata) empty_data: [MAX_MIP_LEVELS][]u8
-	if format == .RGBA_32_Float && s.render_texture_internal_format == 0 { // ODIN_PLUG: render texture format
-		log.error("Can't create render texture: This GPU can't render to float textures.")
+	internal_format, internal_ok := gl_render_texture_internal_format(s, format) // ODIN_PLUG: render texture format
+	if !internal_ok {
+		log.errorf("Can't create render texture: This GPU can't render to %v textures.", format)
 		return {}, {}, false
 	}
 
@@ -601,7 +602,7 @@ gl_create_render_texture :: proc(
 		width,
 		height,
 		format, // ODIN_PLUG: render texture format
-		s.render_texture_internal_format if format == .RGBA_32_Float else gl.RGBA8, // ODIN_PLUG: render texture format
+		internal_format, // ODIN_PLUG: render texture format
 		empty_data[:mip_levels],
 	)
 
@@ -936,6 +937,22 @@ gl_load_shader :: proc(
 	}
 
 	return shader_handle, "", true
+}
+
+gl_render_texture_internal_format :: proc(s: ^GL_State, format: Pixel_Format) -> (i32, bool) { // ODIN_PLUG: render texture format
+	#partial switch format {
+	case .RGBA_32_Float, .RG_32_Float, .R_32_Float:
+		if s.render_texture_internal_format == 0 { return 0, false }
+		half: bool = s.render_texture_internal_format == gl.RGBA16F
+		#partial switch format {
+		case .RGBA_32_Float: return s.render_texture_internal_format, true
+		case .RG_32_Float: return gl.RG16F if half else gl.RG32F, true
+		case .R_32_Float: return gl.R16F if half else gl.R32F, true
+		}
+	case .Unknown:
+		return 0, false
+	}
+	return gl_translate_pixel_format(format).internal_format, true
 }
 
 gl_translate_pixel_format :: proc(f: Pixel_Format) -> GL_Pixel_Format {

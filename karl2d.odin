@@ -6060,6 +6060,8 @@ _resume_audio :: proc() {
 // RENDER TEXTURES //
 //-----------------//
 
+RENDER_TEXTURE_FORMATS :: bit_set[Pixel_Format]{.RGBA_32_Float, .RG_32_Float, .R_32_Float, .RGBA_8_Norm, .RG_8_Norm, .R_8_Norm} // ODIN_PLUG: render texture format
+
 // Create a texture that you can render into. Meaning that you can draw into it instead of drawing
 // onto the screen. Use `set_render_texture` to enable this Render Texture for drawing.
 //
@@ -6073,6 +6075,8 @@ _resume_audio :: proc() {
 // handle this error, it will also be logged. In case of failure, the returned `Render_Texture`
 // will still be possible to use, but setting it does nothing, so drawing stays where it was.
 //
+// TODO-UPDATE-COMMENT: `format` may also be a single or two channel format of RENDER_TEXTURE_FORMATS.
+//---
 // ODIN_PLUG: render texture format: `format` is `.RGBA_32_Float` (the default) or `.RGBA_8_Norm`, a quarter of the bytes for a
 // picture that needs no values outside 0..1 (blending large sprites costs about a quarter as much).
 create_render_texture :: proc(
@@ -6083,8 +6087,8 @@ create_render_texture :: proc(
 ) -> (Render_Texture, bool) #optional_ok {
 	max_mip_levels := get_max_mip_levels(width, height)
 
-	if format != .RGBA_32_Float && format != .RGBA_8_Norm { // ODIN_PLUG: render texture format
-		log.errorf("Render textures are RGBA_32_Float or RGBA_8_Norm, not %v", format) // ODIN_PLUG: render texture format
+	if format not_in RENDER_TEXTURE_FORMATS { // ODIN_PLUG: render texture format
+		log.errorf("Render textures are %v, not %v", RENDER_TEXTURE_FORMATS, format) // ODIN_PLUG: render texture format
 		return {}, false // ODIN_PLUG: render texture format
 	} // ODIN_PLUG: render texture format
 
