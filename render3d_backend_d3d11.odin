@@ -21,6 +21,7 @@ R3D_BACKEND_D3D11 :: R3d_Backend_Interface {
 	update_mesh_vertices = r3d_d3d11_update_mesh_vertices,
 	create_shader = r3d_d3d11_create_shader,
 	destroy_shader = r3d_d3d11_destroy_shader,
+	set_shader_uniforms = r3d_d3d11_set_shader_uniforms,
 	create_instance_buffer = r3d_d3d11_create_instance_buffer,
 	update_instance_buffer = r3d_d3d11_update_instance_buffer,
 	destroy_instance_buffer = r3d_d3d11_destroy_instance_buffer,
@@ -947,4 +948,8 @@ r3d_d3d11_shadow_viewport :: proc(s: ^R3d_D3D11_State, x, y, size: int, globals:
 	viewport := d3d11.VIEWPORT {f32(x), f32(y), f32(size), f32(size), 0, 1}
 	s.rb.device_context->RSSetViewports(1, &viewport)
 	r3d_d3d11_bind_frame(s, globals)
+}
+
+r3d_d3d11_set_shader_uniforms :: proc(s: ^R3d_D3D11_State, shader: R3d_Backend_Shader, values: [][4]f32) -> bool {
+	return false
 }

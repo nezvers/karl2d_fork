@@ -20,6 +20,7 @@ R3D_BACKEND_GL :: R3d_Backend_Interface {
 	update_mesh_vertices = r3d_gl_update_mesh_vertices,
 	create_shader = r3d_gl_create_shader,
 	destroy_shader = r3d_gl_destroy_shader,
+	set_shader_uniforms = r3d_gl_set_shader_uniforms,
 	create_instance_buffer = r3d_gl_create_instance_buffer,
 	update_instance_buffer = r3d_gl_update_instance_buffer,
 	destroy_instance_buffer = r3d_gl_destroy_instance_buffer,
@@ -110,7 +111,19 @@ r3d_gl_create_shader :: proc(s: ^R3d_GL_State, source: R3d_Shader_Source) -> (R3
 		return {}, false
 	}
 
-	return {program = program, instance_texels = source.instance_texels}, true
+	uniforms := gl.GetUniformLocation(program, "shader_uniforms")
+	return {program = program, instance_texels = source.instance_texels, uniforms = uniforms, has_uniforms = uniforms >= 0}, true
+}
+
+r3d_gl_set_shader_uniforms :: proc(s: ^R3d_GL_State, shader: R3d_Backend_Shader, values: [][4]f32) -> bool {
+	if !shader.has_uniforms {
+		return false
+	}
+
+	gl.UseProgram(shader.program)
+	gl.Uniform4fv(shader.uniforms, i32(len(values)), &values[0][0])
+	gl.UseProgram(0)
+	return true
 }
 
 r3d_gl_destroy_shader :: proc(s: ^R3d_GL_State, shader: R3d_Backend_Shader) {

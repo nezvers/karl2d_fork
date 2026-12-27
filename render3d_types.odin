@@ -217,6 +217,8 @@ R3d_Backend_Shader :: struct {
 	vertex: rawptr,
 	pixel: rawptr,
 	instance_texels: int, // 0 = R3D_INSTANCE_TEXELS
+	uniforms: i32,
+	has_uniforms: bool,
 }
 
 R3d_Backend_Instance_Buffer :: struct {

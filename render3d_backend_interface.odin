@@ -32,6 +32,8 @@ R3d_Backend_Interface :: struct #all_or_none {
 
 	destroy_shader: proc(s: ^R3d_Backend_State, shader: R3d_Backend_Shader),
 
+	set_shader_uniforms: proc(s: ^R3d_Backend_State, shader: R3d_Backend_Shader, values: [][4]f32) -> bool,
+
 	create_instance_buffer: proc(s: ^R3d_Backend_State, capacity: int, instance_texels: int) -> (R3d_Backend_Instance_Buffer, bool),
 
 	update_instance_buffer: proc(s: ^R3d_Backend_State, buffer: R3d_Backend_Instance_Buffer, first: int, data: rawptr, count: int),

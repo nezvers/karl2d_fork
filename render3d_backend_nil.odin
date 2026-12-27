@@ -13,6 +13,7 @@ R3D_BACKEND_NIL :: R3d_Backend_Interface {
 	update_mesh_vertices = r3d_nil_update_mesh_vertices,
 	create_shader = r3d_nil_create_shader,
 	destroy_shader = r3d_nil_destroy_shader,
+	set_shader_uniforms = r3d_nil_set_shader_uniforms,
 	create_instance_buffer = r3d_nil_create_instance_buffer,
 	update_instance_buffer = r3d_nil_update_instance_buffer,
 	destroy_instance_buffer = r3d_nil_destroy_instance_buffer,
@@ -158,4 +159,8 @@ r3d_nil_timer_poll :: proc(s: ^R3d_Nil_State) -> (ms: f32, ok: bool) {
 r3d_nil_shadow_viewport :: proc(s: ^R3d_Nil_State, x, y, size: int, globals: ^R3d_Globals) {
 	s.shadow_viewports += 1
 	s.shadow_viewport = {x, y, size}
+}
+
+r3d_nil_set_shader_uniforms :: proc(s: ^R3d_Nil_State, shader: R3d_Backend_Shader, values: [][4]f32) -> bool {
+	return false
 }

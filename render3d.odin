@@ -193,6 +193,16 @@ r3d_shader_create :: proc(source: R3d_Shader_Source) -> (R3d_Shader, bool) {
 	return handle, true
 }
 
+r3d_shader_set_uniforms :: proc(shader: R3d_Shader, values: [][4]f32) -> bool {
+	object := hm.get(&r3d.shaders, shader)
+
+	if object == nil || len(values) == 0 {
+		return false
+	}
+
+	return r3d.backend.set_shader_uniforms(r3d.backend_state, object.native, values)
+}
+
 r3d_shader_destroy :: proc(shader: R3d_Shader) {
 	if object := hm.get(&r3d.shaders, shader); object != nil {
 		r3d.backend.destroy_shader(r3d.backend_state, object.native)
