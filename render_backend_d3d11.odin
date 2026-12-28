@@ -1334,6 +1334,7 @@ dxgi_format_from_pixel_format :: proc(f: Pixel_Format) -> dxgi.FORMAT {
 	case .RG_8_Norm: return .R8G8_UNORM
 	case .R_8_Norm: return .R8_UNORM
 	case .R_8_UInt: return .R8_UINT
+	case .RGBA_16_Float: return .R16G16B16A16_FLOAT // ODIN_PLUG: half float render textures
 	}
 
 	log.error("Unknown format")

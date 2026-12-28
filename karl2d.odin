@@ -6060,7 +6060,7 @@ _resume_audio :: proc() {
 // RENDER TEXTURES //
 //-----------------//
 
-RENDER_TEXTURE_FORMATS :: bit_set[Pixel_Format]{.RGBA_32_Float, .RG_32_Float, .R_32_Float, .RGBA_8_Norm, .RG_8_Norm, .R_8_Norm} // ODIN_PLUG: render texture format
+RENDER_TEXTURE_FORMATS :: bit_set[Pixel_Format]{.RGBA_32_Float, .RGBA_16_Float, .RG_32_Float, .R_32_Float, .RGBA_8_Norm, .RG_8_Norm, .R_8_Norm} // ODIN_PLUG: render texture format
 
 // Create a texture that you can render into. Meaning that you can draw into it instead of drawing
 // onto the screen. Use `set_render_texture` to enable this Render Texture for drawing.
@@ -7533,6 +7533,7 @@ pixel_format_size :: proc(f: Pixel_Format) -> int {
 	case .R_8_Norm: return 1
 
 	case .R_8_UInt: return 1
+	case .RGBA_16_Float: return 8 // ODIN_PLUG: half float render textures
 	}
 
 	return 0
@@ -8356,6 +8357,8 @@ Pixel_Format :: enum {
 	R_8_Norm,
 
 	R_8_UInt,
+
+	RGBA_16_Float, // ODIN_PLUG: half float render textures (last, so the values of upstream formats stay)
 }
 
 Font_Options :: struct {

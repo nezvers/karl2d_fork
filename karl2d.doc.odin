@@ -2092,6 +2092,8 @@ Pixel_Format :: enum {
 	R_8_Norm,
 
 	R_8_UInt,
+
+	RGBA_16_Float, // ODIN_PLUG: half float render textures (last, so the values of upstream formats stay)
 }
 
 Font_Options :: struct {

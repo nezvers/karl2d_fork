@@ -878,6 +878,7 @@ gl_load_shader :: proc(
 		case .RG_8_Norm: return gl.UNSIGNED_BYTE, 2, true
 		case .R_8_Norm: return gl.UNSIGNED_BYTE, 1, true
 		case .R_8_UInt: return gl.BYTE, 1, false
+		case .RGBA_16_Float: return gl.HALF_FLOAT, 4, false // ODIN_PLUG: half float render textures
 
 		case .Unknown:
 		}
@@ -941,6 +942,9 @@ gl_load_shader :: proc(
 
 gl_render_texture_internal_format :: proc(s: ^GL_State, format: Pixel_Format) -> (i32, bool) { // ODIN_PLUG: render texture format
 	#partial switch format {
+	case .RGBA_16_Float: // a GPU that renders to any float texture renders to RGBA16F (GLES: color_buffer_float or color_buffer_half_float)
+		if s.render_texture_internal_format == 0 { return 0, false }
+		return gl.RGBA16F, true
 	case .RGBA_32_Float, .RG_32_Float, .R_32_Float:
 		if s.render_texture_internal_format == 0 { return 0, false }
 		half: bool = s.render_texture_internal_format == gl.RGBA16F
@@ -966,6 +970,7 @@ gl_translate_pixel_format :: proc(f: Pixel_Format) -> GL_Pixel_Format {
 	case .RG_8_Norm: return { gl.RG8, gl.RG, gl.UNSIGNED_BYTE }
 	case .R_8_Norm: return { gl.R8, gl.RED, gl.UNSIGNED_BYTE }
 	case .R_8_UInt: return { gl.R8UI, gl.RED_INTEGER, gl.UNSIGNED_BYTE }
+	case .RGBA_16_Float: return { gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT } // ODIN_PLUG: half float render textures
 
 	case .Unknown: fallthrough
 	case: log.error("Unhandled pixel format %v", f)
