@@ -122,6 +122,9 @@ R3d_Material :: struct {
 	blend: bool,
 	blend_mode: R3d_Blend_Mode,
 	nearest: bool,
+	// an opaque material whose shader writes a coverage into alpha (a traced silhouette): on a multisampled target the alpha
+	// picks the samples it covers (alpha to coverage); one sample turns it into an alpha test
+	alpha_to_coverage: bool,
 	toon_bands: f32,
 	toon_softness: f32,
 	toon_ramp_mix: f32,

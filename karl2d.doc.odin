@@ -1196,7 +1196,12 @@ create_render_texture :: proc(
 	height: int,
 	mip_levels := 1,
 	format := Pixel_Format.RGBA_32_Float,
+	samples := 1,
 ) -> (Render_Texture, bool) #optional_ok
+
+// ODIN_PLUG: multisampled render textures: writes the average of the samples of a multisampled render texture into its
+// `texture` (nothing for one sample). Call it after drawing into it and before a shader or `draw_texture` reads it.
+resolve_render_texture :: proc(render_texture: Render_Texture)
 
 // Destroy a Render_Texture previously created using `create_render_texture`.
 destroy_render_texture :: proc(render_texture: Render_Texture)

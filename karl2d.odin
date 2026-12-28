@@ -6079,11 +6079,14 @@ RENDER_TEXTURE_FORMATS :: bit_set[Pixel_Format]{.RGBA_32_Float, .RGBA_16_Float, 
 //---
 // ODIN_PLUG: render texture format: `format` is `.RGBA_32_Float` (the default) or `.RGBA_8_Norm`, a quarter of the bytes for a
 // picture that needs no values outside 0..1 (blending large sprites costs about a quarter as much).
+// ODIN_PLUG: multisampled render textures: `samples` 2, 4 or 8 draws into multisampled colour and depth buffers of the target
+// (one mip level only); `texture` then holds what the last `resolve_render_texture` wrote, so resolve before reading it.
 create_render_texture :: proc(
 	width: int,
 	height: int,
 	mip_levels := 1,
 	format := Pixel_Format.RGBA_32_Float, // ODIN_PLUG: render texture format
+	samples := 1, // ODIN_PLUG: multisampled render textures
 ) -> (Render_Texture, bool) #optional_ok {
 	max_mip_levels := get_max_mip_levels(width, height)
 
@@ -6091,6 +6094,16 @@ create_render_texture :: proc(
 		log.errorf("Render textures are %v, not %v", RENDER_TEXTURE_FORMATS, format) // ODIN_PLUG: render texture format
 		return {}, false // ODIN_PLUG: render texture format
 	} // ODIN_PLUG: render texture format
+
+	if samples != 1 && samples != 2 && samples != 4 && samples != 8 { // ODIN_PLUG: multisampled render textures
+		log.errorf("Render textures take 1, 2, 4 or 8 samples, not %v", samples)
+		return {}, false
+	}
+
+	if samples > 1 && mip_levels != 1 { // ODIN_PLUG: multisampled render textures
+		log.errorf("A multisampled render texture has one mip level, not %v", mip_levels)
+		return {}, false
+	}
 
 	if mip_levels < 1 || mip_levels > max_mip_levels {
 		log.errorf(
@@ -6115,6 +6128,7 @@ create_render_texture :: proc(
 		height,
 		mip_levels,
 		format, // ODIN_PLUG: render texture format
+		samples, // ODIN_PLUG: multisampled render textures
 	)
 
 	if !render_texture_ok {
@@ -6142,6 +6156,13 @@ create_render_texture :: proc(
 		texture = texture,
 		render_target = render_target,
 	}, true
+}
+
+// ODIN_PLUG: multisampled render textures: writes the average of the samples of a multisampled render texture into its
+// `texture` (nothing for one sample). Call it after drawing into it and before a shader or `draw_texture` reads it.
+resolve_render_texture :: proc(render_texture: Render_Texture) {
+	draw_current_batch()
+	s.rb.resolve_render_target(s.rb_state, render_texture.render_target)
 }
 
 // Destroy a Render_Texture previously created using `create_render_texture`.

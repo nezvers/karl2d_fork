@@ -31,6 +31,7 @@ RENDER_BACKEND_D3D11 :: Render_Backend_Interface {
 	flip_render_textures = false,
 	create_render_texture = d3d11_create_render_texture,
 	destroy_render_target = d3d11_destroy_render_target,
+	resolve_render_target = d3d11_resolve_render_target, // ODIN_PLUG: multisampled render textures
 	shader_format = .DXBC,
 	load_shader = d3d11_load_shader,
 	destroy_shader = d3d11_destroy_shader,
@@ -713,6 +714,7 @@ d3d11_create_render_texture :: proc(
 	height: int,
 	mip_levels: int,
 	format: Pixel_Format, // ODIN_PLUG: render texture format
+	samples: int, // ODIN_PLUG: multisampled render textures
 ) -> (
 	_rt_texture: Render_Backend_Texture,
 	_rt: Render_Target_Handle,
@@ -758,18 +760,47 @@ d3d11_create_render_texture :: proc(
 		return
 	}
 
+	// ODIN_PLUG: multisampled render textures: drawing goes into a multisampled texture of its own, `texture` is what
+	// `d3d11_resolve_render_target` writes and what shaders read
+	msaa_texture: ^d3d11.ITexture2D
+
+	if samples > 1 {
+		quality_levels: u32
+		s.device->CheckMultisampleQualityLevels(texture_desc.Format, u32(samples), &quality_levels)
+
+		if quality_levels == 0 {
+			log.errorf("This GPU can't render to %v textures with %v samples", format, samples)
+			texture_view->Release()
+			texture->Release()
+			return
+		}
+
+		msaa_desc := texture_desc
+		msaa_desc.MipLevels = 1
+		msaa_desc.SampleDesc = {Count = u32(samples)}
+		msaa_desc.BindFlags = {.RENDER_TARGET}
+		msaa_desc.MiscFlags = {}
+
+		if !d3d11_check(s, s.device->CreateTexture2D(&msaa_desc, nil, &msaa_texture)) {
+			texture_view->Release()
+			texture->Release()
+			return
+		}
+	}
+
 	render_target_view_desc := d3d11.RENDER_TARGET_VIEW_DESC {
 		Format = texture_desc.Format,
-		ViewDimension = .TEXTURE2D,
+		ViewDimension = .TEXTURE2DMS if samples > 1 else .TEXTURE2D, // ODIN_PLUG: multisampled render textures
 	}
 
 	render_target_view: ^d3d11.IRenderTargetView
 
 	err = s.device->CreateRenderTargetView(
-		texture, &render_target_view_desc, &render_target_view,
+		msaa_texture if samples > 1 else texture, &render_target_view_desc, &render_target_view, // ODIN_PLUG: multisampled render textures
 	)
 
 	if !d3d11_check(s, err) {
+		if msaa_texture != nil { msaa_texture->Release() } // ODIN_PLUG: multisampled render textures
 		texture_view->Release()
 		texture->Release()
 		return
@@ -786,6 +817,9 @@ d3d11_create_render_texture :: proc(
 		render_target_view = render_target_view,
 		width = width,
 		height = height,
+		msaa_texture = msaa_texture, // ODIN_PLUG: multisampled render textures
+		resolve_texture = texture, // ODIN_PLUG: multisampled render textures
+		resolve_format = texture_desc.Format, // ODIN_PLUG: multisampled render textures
 	}
 
 	if s.depth_test {
@@ -795,7 +829,7 @@ d3d11_create_render_texture :: proc(
 			MipLevels  = 1,
 			ArraySize  = 1,
 			Format     = .D24_UNORM_S8_UINT,
-			SampleDesc = {Count = 1},
+			SampleDesc = {Count = u32(max(samples, 1))}, // ODIN_PLUG: multisampled render textures
 			Usage      = .DEFAULT,
 			BindFlags  = {.DEPTH_STENCIL},
 		}
@@ -807,6 +841,7 @@ d3d11_create_render_texture :: proc(
 		)
 
 		if !d3d11_check(s, err) {
+			if msaa_texture != nil { msaa_texture->Release() } // ODIN_PLUG: multisampled render textures
 			render_target_view->Release()
 			texture_view->Release()
 			texture->Release()
@@ -821,6 +856,7 @@ d3d11_create_render_texture :: proc(
 
 		if !d3d11_check(s, err) {
 			d3d11_render_target.depth_buffer->Release()
+			if msaa_texture != nil { msaa_texture->Release() } // ODIN_PLUG: multisampled render textures
 			render_target_view->Release()
 			texture_view->Release()
 			texture->Release()
@@ -838,6 +874,7 @@ d3d11_create_render_texture :: proc(
 			d3d11_render_target.depth_buffer->Release()
 		}
 
+		if msaa_texture != nil { msaa_texture->Release() } // ODIN_PLUG: multisampled render textures
 		render_target_view->Release()
 		texture_view->Release()
 		texture->Release()
@@ -854,6 +891,7 @@ d3d11_create_render_texture :: proc(
 			d3d11_render_target.depth_buffer->Release()
 		}
 
+		if msaa_texture != nil { msaa_texture->Release() } // ODIN_PLUG: multisampled render textures
 		render_target_view->Release()
 		texture_view->Release()
 		texture->Release()
@@ -866,6 +904,7 @@ d3d11_create_render_texture :: proc(
 d3d11_destroy_render_target :: proc(s: ^D3D11_State, render_target: Render_Target_Handle) {
 	if rt := hm.get(&s.render_targets, render_target); rt != nil {
 		rt.render_target_view->Release()
+		if rt.msaa_texture != nil { rt.msaa_texture->Release() } // ODIN_PLUG: multisampled render textures
 
 		if s.depth_test {
 			rt.depth_buffer->Release()
@@ -874,6 +913,13 @@ d3d11_destroy_render_target :: proc(s: ^D3D11_State, render_target: Render_Targe
 	}
 
 	hm.remove(&s.render_targets, render_target)
+}
+
+// ODIN_PLUG: multisampled render textures: writes the average of the samples into the texture that shaders read
+d3d11_resolve_render_target :: proc(s: ^D3D11_State, render_target: Render_Target_Handle) {
+	if rt := hm.get(&s.render_targets, render_target); rt != nil && rt.msaa_texture != nil {
+		s.device_context->ResolveSubresource(rt.resolve_texture, 0, rt.msaa_texture, 0, rt.resolve_format)
+	}
 }
 
 d3d11_load_texture :: proc(
@@ -1320,6 +1366,12 @@ D3D11_Render_Target :: struct {
 	// Only set up when depth testing is enabled, see D3D11_State.depth_test.
 	depth_buffer: ^d3d11.ITexture2D,
 	depth_buffer_view: ^d3d11.IDepthStencilView,
+
+	// ODIN_PLUG: multisampled render textures: the target of render_target_view when it has samples (nil without), and the texture
+	// of the Render_Texture that a resolve writes (owned by the texture, not here)
+	msaa_texture: ^d3d11.ITexture2D,
+	resolve_texture: ^d3d11.ITexture2D,
+	resolve_format: dxgi.FORMAT,
 }
 
 dxgi_format_from_pixel_format :: proc(f: Pixel_Format) -> dxgi.FORMAT {

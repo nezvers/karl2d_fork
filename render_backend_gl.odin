@@ -31,6 +31,7 @@ RENDER_BACKEND_GL :: Render_Backend_Interface {
 	flip_render_textures = true,
 	create_render_texture = gl_create_render_texture,
 	destroy_render_target = gl_destroy_render_target,
+	resolve_render_target = gl_resolve_render_target, // ODIN_PLUG: multisampled render textures
 	shader_format = GL_SHADER_FORMAT,
 	load_shader = gl_load_shader,
 	destroy_shader = gl_destroy_shader,
@@ -82,6 +83,12 @@ GL_Render_Target :: struct {
 
 	// Only set up when depth testing is enabled, see GL_State.depth_test.
 	depth_renderbuffer: u32,
+
+	// ODIN_PLUG: multisampled render textures: samples of the draw buffers (1: none), the multisampled colour renderbuffer
+	// that `framebuffer` draws into and the frame buffer of the texture that a resolve writes
+	samples: int,
+	color_renderbuffer: u32,
+	resolve_framebuffer: u32,
 }
 
 GL_Shader :: struct {
@@ -590,6 +597,7 @@ gl_create_render_texture :: proc(
 	height: int,
 	mip_levels: int,
 	format: Pixel_Format, // ODIN_PLUG: render texture format
+	samples: int, // ODIN_PLUG: multisampled render textures
 ) -> (Render_Backend_Texture, Render_Target_Handle, bool) {
 	@(static, rodata) empty_data: [MAX_MIP_LEVELS][]u8
 	internal_format, internal_ok := gl_render_texture_internal_format(s, format) // ODIN_PLUG: render texture format
@@ -610,61 +618,75 @@ gl_create_render_texture :: proc(
 		return {}, {}, false
 	}
 
-	framebuffer: u32
-	gl.GenFramebuffers(1, &framebuffer)
-	gl.BindFramebuffer(gl.FRAMEBUFFER, framebuffer)
+	rt := GL_Render_Target {
+		width = width,
+		height = height,
+		samples = max(samples, 1), // ODIN_PLUG: multisampled render textures
+	}
 
-	gl.FramebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.id, 0)
+	// ODIN_PLUG: multisampled render textures: with samples, `framebuffer` draws into multisampled renderbuffers and
+	// `resolve_framebuffer` holds the texture, which `gl_resolve_render_target` writes and shaders read
+	if rt.samples > 1 {
+		gl.GenFramebuffers(1, &rt.resolve_framebuffer)
+		gl.BindFramebuffer(gl.FRAMEBUFFER, rt.resolve_framebuffer)
+		gl.FramebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.id, 0)
+
+		if gl.CheckFramebufferStatus(gl.FRAMEBUFFER) != gl.FRAMEBUFFER_COMPLETE {
+			log.errorf("Failed creating the resolve frame buffer of size %v x %v", width, height)
+			gl_render_target_delete(&rt)
+			gl.DeleteTextures(1, &texture.id)
+			return {}, {}, false
+		}
+	}
+
+	gl.GenFramebuffers(1, &rt.framebuffer)
+	gl.BindFramebuffer(gl.FRAMEBUFFER, rt.framebuffer)
+
+	if rt.samples > 1 {
+		gl.GenRenderbuffers(1, &rt.color_renderbuffer)
+		gl.BindRenderbuffer(gl.RENDERBUFFER, rt.color_renderbuffer)
+		gl.RenderbufferStorageMultisample(gl.RENDERBUFFER, i32(rt.samples), u32(internal_format), i32(width), i32(height))
+		gl.FramebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, rt.color_renderbuffer)
+	} else {
+		gl.FramebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.id, 0)
+	}
+
 	draw_buffers := u32(gl.COLOR_ATTACHMENT0)
 	gl.DrawBuffers(1, &draw_buffers)
 
-	depth_renderbuffer: u32
-
 	if s.depth_test {
-		gl.GenRenderbuffers(1, &depth_renderbuffer)
-		gl.BindRenderbuffer(gl.RENDERBUFFER, depth_renderbuffer)
-		gl.RenderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, i32(width), i32(height))
+		gl.GenRenderbuffers(1, &rt.depth_renderbuffer)
+		gl.BindRenderbuffer(gl.RENDERBUFFER, rt.depth_renderbuffer)
+
+		if rt.samples > 1 {
+			gl.RenderbufferStorageMultisample(gl.RENDERBUFFER, i32(rt.samples), gl.DEPTH_COMPONENT24, i32(width), i32(height))
+		} else {
+			gl.RenderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, i32(width), i32(height))
+		}
 
 		gl.FramebufferRenderbuffer(
-			gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth_renderbuffer,
+			gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rt.depth_renderbuffer,
 		)
 	}
 
 	if gl.CheckFramebufferStatus(gl.FRAMEBUFFER) != gl.FRAMEBUFFER_COMPLETE {
-		log.errorf("Failed creating frame buffer of size %v x %v", width, height)
+		log.errorf("Failed creating frame buffer of size %v x %v with %v samples", width, height, rt.samples)
 		gl.BindFramebuffer(gl.FRAMEBUFFER, 0)
 		gl.BindRenderbuffer(gl.RENDERBUFFER, 0)
 		gl.DeleteTextures(1, &texture.id)
-		gl.DeleteFramebuffers(1, &framebuffer)
-
-		if s.depth_test {
-			gl.DeleteRenderbuffers(1, &depth_renderbuffer)
-		}
-
+		gl_render_target_delete(&rt)
 		return {}, {}, false
 	}
 
 	gl.BindFramebuffer(gl.FRAMEBUFFER, 0)
 	gl.BindRenderbuffer(gl.RENDERBUFFER, 0)
 
-	rt := GL_Render_Target {
-		framebuffer = framebuffer,
-		width = width,
-		height = height,
-		depth_renderbuffer = depth_renderbuffer,
-	}
-
 	tex_handle, tex_add_err := hm.add(&s.textures, texture)
 
 	if tex_add_err != nil {
 		log.errorf("Failed to create texture. Error: %v", tex_add_err)
 		gl.DeleteTextures(1, &texture.id)
-		gl.DeleteFramebuffers(1, &framebuffer)
-
-		if s.depth_test {
-			gl.DeleteRenderbuffers(1, &depth_renderbuffer)
-		}
-
+		gl_render_target_delete(&rt)
 		return {}, {}, false
 	}
 
@@ -673,26 +695,35 @@ gl_create_render_texture :: proc(
 		log.errorf("Failed to create render target. Error: %v", rt_add_err)
 		hm.remove(&s.textures, tex_handle)
 		gl.DeleteTextures(1, &texture.id)
-		gl.DeleteFramebuffers(1, &framebuffer)
-
-		if s.depth_test {
-			gl.DeleteRenderbuffers(1, &depth_renderbuffer)
-		}
-
+		gl_render_target_delete(&rt)
 		return {}, {}, false
 	}
 
 	return tex_handle, rt_handle, true
 }
 
+// ODIN_PLUG: multisampled render textures: deletes what a render target made (GL ignores the names that are 0)
+gl_render_target_delete :: proc(rt: ^GL_Render_Target) {
+	gl.DeleteFramebuffers(1, &rt.framebuffer)
+	gl.DeleteFramebuffers(1, &rt.resolve_framebuffer)
+	gl.DeleteRenderbuffers(1, &rt.color_renderbuffer)
+	gl.DeleteRenderbuffers(1, &rt.depth_renderbuffer)
+}
+
 gl_destroy_render_target :: proc(s: ^GL_State, render_target: Render_Target_Handle) {
 	if rt := hm.get(&s.render_targets, render_target); rt != nil {
-		gl.DeleteFramebuffers(1, &rt.framebuffer)
-
-		if rt.depth_renderbuffer != 0 {
-			gl.DeleteRenderbuffers(1, &rt.depth_renderbuffer)
-		}
+		gl_render_target_delete(rt) // ODIN_PLUG: multisampled render textures
 	}
+}
+
+// ODIN_PLUG: multisampled render textures: writes the average of the samples into the texture that shaders read
+gl_resolve_render_target :: proc(s: ^GL_State, render_target: Render_Target_Handle) {
+	rt := hm.get(&s.render_targets, render_target)
+	if rt == nil || rt.samples <= 1 { return }
+	gl.BindFramebuffer(gl.READ_FRAMEBUFFER, rt.framebuffer)
+	gl.BindFramebuffer(gl.DRAW_FRAMEBUFFER, rt.resolve_framebuffer)
+	gl.BlitFramebuffer(0, 0, i32(rt.width), i32(rt.height), 0, 0, i32(rt.width), i32(rt.height), gl.COLOR_BUFFER_BIT, gl.NEAREST)
+	gl.BindFramebuffer(gl.FRAMEBUFFER, 0)
 }
 
 gl_get_texture_sampler :: proc(s: ^GL_State, sampler: Texture_Sampler) -> u32 {

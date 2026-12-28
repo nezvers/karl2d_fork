@@ -538,13 +538,21 @@ r3d_webgl_draw :: proc(
 
 	gl.UseProgram(gl.Program(shader.program) if shader.program != 0 else s.programs[pass])
 	gl.BindVertexArray(gl.VertexArrayObject(mesh.vertex_array))
+	coverage := pass == .Main && material.pipeline.w > 0.5 // alpha to coverage, on for this draw only
+	if coverage { gl.Enable(gl.SAMPLE_ALPHA_TO_COVERAGE) }
 	gl.DrawElementsInstanced(gl.TRIANGLES, mesh.index_count, gl.UNSIGNED_INT, 0, count)
+	if coverage { gl.Disable(gl.SAMPLE_ALPHA_TO_COVERAGE) }
 }
 
 r3d_webgl_read_pixels :: proc(s: ^R3d_WebGL_State, target: Render_Target_Handle, width, height: int, format: Pixel_Format, out_rgba8: []u8, out_float: []f32) -> bool {
 	gl.PixelStorei(gl.PACK_ALIGNMENT, 1)
 
 	if rt := hm.get(&s.rb.render_targets, target); rt != nil {
+		if rt.samples > 1 {
+			log.error("r3d_read_pixels does not resolve multisampled targets")
+			return false
+		}
+
 		gl.BindFramebuffer(gl.FRAMEBUFFER, rt.framebuffer)
 		row := width * 4
 

@@ -120,9 +120,11 @@ Render_Backend_Interface :: struct #all_or_none {
 		height: int,
 		mip_levels: int,
 		format: Pixel_Format, // ODIN_PLUG: render texture format
+		samples: int, // ODIN_PLUG: multisampled render textures
 	) -> (Render_Backend_Texture, Render_Target_Handle, bool),
 	
 	destroy_render_target: proc(s: ^Render_Backend_State, render_texture: Render_Target_Handle),
+	resolve_render_target: proc(s: ^Render_Backend_State, render_texture: Render_Target_Handle), // ODIN_PLUG: multisampled render textures
 	
 	shader_format: sc.Target,
 

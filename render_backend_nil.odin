@@ -22,6 +22,7 @@ RENDER_BACKEND_NIL :: Render_Backend_Interface {
 	flip_render_textures = false,
 	create_render_texture = rbnil_create_render_texture,
 	destroy_render_target = rbnil_destroy_render_target,
+	resolve_render_target = rbnil_resolve_render_target, // ODIN_PLUG: multisampled render textures
 	shader_format = .GLSL_330,
 	load_shader = rbnil_load_shader,
 	destroy_shader = rbnil_destroy_shader,
@@ -126,8 +127,12 @@ rbnil_create_render_texture :: proc(
 	height: int,
 	mip_levels: int,
 	format: Pixel_Format, // ODIN_PLUG: render texture format
+	samples: int, // ODIN_PLUG: multisampled render textures
 ) -> (Render_Backend_Texture, Render_Target_Handle, bool) {
 	return Render_Backend_Texture(rbnil_handle(s)), Render_Target_Handle(rbnil_handle(s)), true
+}
+
+rbnil_resolve_render_target :: proc(s: ^RBNil_State, render_target: Render_Target_Handle) { // ODIN_PLUG: multisampled render textures
 }
 
 rbnil_destroy_render_target :: proc(s: ^RBNil_State, render_target: Render_Target_Handle) {
