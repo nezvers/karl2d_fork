@@ -509,6 +509,10 @@ r3d_draw_data :: proc(mesh: R3d_Mesh, material: R3d_Material, data: rawptr, tota
 		maps.metal = tex.rb_texture
 	}
 
+	if tex := hm.get(&ks.textures, material.user_texture); tex != nil {
+		maps.user = tex.rb_texture
+	}
+
 	stride := instance_texels * 16
 	done := 0
 

@@ -89,6 +89,7 @@ r3d_webgl_build_program :: proc(shader: string, pass: R3d_Pass, instance_texels:
 	gl.Uniform1i(gl.GetUniformLocation(program, "emissive_tex"), 7)
 	gl.Uniform1i(gl.GetUniformLocation(program, "occlusion_tex"), 8)
 	gl.Uniform1i(gl.GetUniformLocation(program, "metal_tex"), 9)
+	gl.Uniform1i(gl.GetUniformLocation(program, "user_tex"), 11)
 	gl.Uniform1i(gl.GetUniformLocation(program, "shadow_map"), 10)
 	gl.UniformBlockBinding(program, gl.GetUniformBlockIndex(program, "Globals"), 0)
 	gl.UniformBlockBinding(program, gl.GetUniformBlockIndex(program, "Material"), 1)
@@ -408,6 +409,7 @@ r3d_webgl_bind_frame :: proc(s: ^R3d_WebGL_State, globals: ^R3d_Globals) {
 	gl.BindSampler(gl.Enum(7), s.sampler_linear)
 	gl.BindSampler(gl.Enum(8), s.sampler_linear)
 	gl.BindSampler(gl.Enum(9), s.sampler_linear)
+	gl.BindSampler(gl.Enum(11), s.sampler_linear)
 
 	for i in 0 ..< 3 {
 		gl.ActiveTexture(gl.Enum(u32(gl.TEXTURE3) + u32(i)))
@@ -419,7 +421,7 @@ r3d_webgl_bind_frame :: proc(s: ^R3d_WebGL_State, globals: ^R3d_Globals) {
 }
 
 r3d_webgl_end_pass :: proc(s: ^R3d_WebGL_State) {
-	for unit in 0 ..< 11 {
+	for unit in 0 ..< 12 {
 		gl.ActiveTexture(gl.Enum(u32(gl.TEXTURE0) + u32(unit)))
 		gl.BindTexture(gl.TEXTURE_2D, 0)
 		gl.BindSampler(gl.Enum(unit), 0)
@@ -497,6 +499,8 @@ r3d_webgl_draw :: proc(
 	gl.BindTexture(gl.TEXTURE_2D, r3d_webgl_native_texture(s, maps.occlusion))
 	gl.ActiveTexture(gl.TEXTURE9)
 	gl.BindTexture(gl.TEXTURE_2D, r3d_webgl_native_texture(s, maps.metal))
+	gl.ActiveTexture(gl.TEXTURE11)
+	gl.BindTexture(gl.TEXTURE_2D, r3d_webgl_native_texture(s, maps.user))
 	gl.ActiveTexture(gl.TEXTURE0)
 
 	cull_back := pass != .Outline
@@ -508,6 +512,7 @@ r3d_webgl_draw :: proc(
 	gl.BindSampler(gl.Enum(7), material_sampler)
 	gl.BindSampler(gl.Enum(8), material_sampler)
 	gl.BindSampler(gl.Enum(9), material_sampler)
+	gl.BindSampler(gl.Enum(11), material_sampler)
 
 	if pass == .Shadow || (pass == .Main && material.pipeline.x > 0.5) {
 		gl.Disable(gl.CULL_FACE)

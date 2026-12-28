@@ -142,6 +142,7 @@ R3d_Material :: struct {
 	// a custom shader in place of the built-in one (it draws the main pass only, no outline) and four vec4 of its own, `material_user[4]` in the shader
 	shader: R3d_Shader,
 	user: [4][4]f32,
+	user_texture: Texture,
 }
 
 R3d_Globals :: struct #align(16) {
@@ -192,6 +193,7 @@ R3d_Backend_Maps :: struct {
 	emissive: Render_Backend_Texture,
 	occlusion: Render_Backend_Texture,
 	metal: Render_Backend_Texture,
+	user: Render_Backend_Texture,
 }
 
 #assert(size_of(R3d_Globals) % 16 == 0)

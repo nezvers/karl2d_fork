@@ -54,6 +54,7 @@ Texture2D emissive_tex : register(t7);
 Texture2D occlusion_tex : register(t8);
 Texture2D metal_tex : register(t9);
 Texture2D shadow_map : register(t10);
+Texture2D user_tex : register(t11);
 SamplerState point_smp : register(s0);
 SamplerState linear_smp : register(s1);
 SamplerState nearest_smp : register(s2);

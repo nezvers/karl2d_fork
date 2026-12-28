@@ -91,6 +91,7 @@ r3d_gl_build_program :: proc(shader: string, pass: R3d_Pass, instance_texels: in
 	gl.Uniform1i(gl.GetUniformLocation(program, "emissive_tex"), 7)
 	gl.Uniform1i(gl.GetUniformLocation(program, "occlusion_tex"), 8)
 	gl.Uniform1i(gl.GetUniformLocation(program, "metal_tex"), 9)
+	gl.Uniform1i(gl.GetUniformLocation(program, "user_tex"), 11)
 	gl.Uniform1i(gl.GetUniformLocation(program, "shadow_map"), 10)
 	gl.UniformBlockBinding(program, gl.GetUniformBlockIndex(program, "Globals"), 0)
 	gl.UniformBlockBinding(program, gl.GetUniformBlockIndex(program, "Material"), 1)
@@ -409,6 +410,7 @@ r3d_gl_bind_frame :: proc(s: ^R3d_GL_State, globals: ^R3d_Globals) {
 	gl.BindSampler(7, s.sampler_linear)
 	gl.BindSampler(8, s.sampler_linear)
 	gl.BindSampler(9, s.sampler_linear)
+	gl.BindSampler(11, s.sampler_linear)
 
 	for i in 0 ..< 3 {
 		gl.ActiveTexture(u32(gl.TEXTURE3 + i))
@@ -420,7 +422,7 @@ r3d_gl_bind_frame :: proc(s: ^R3d_GL_State, globals: ^R3d_Globals) {
 }
 
 r3d_gl_end_pass :: proc(s: ^R3d_GL_State) {
-	for unit in 0 ..< 11 {
+	for unit in 0 ..< 12 {
 		gl.ActiveTexture(u32(gl.TEXTURE0 + unit))
 		gl.BindTexture(gl.TEXTURE_2D, 0)
 		gl.BindSampler(u32(unit), 0)
@@ -498,6 +500,8 @@ r3d_gl_draw :: proc(
 	gl.BindTexture(gl.TEXTURE_2D, r3d_gl_native_texture(s, maps.occlusion))
 	gl.ActiveTexture(gl.TEXTURE9)
 	gl.BindTexture(gl.TEXTURE_2D, r3d_gl_native_texture(s, maps.metal))
+	gl.ActiveTexture(gl.TEXTURE11)
+	gl.BindTexture(gl.TEXTURE_2D, r3d_gl_native_texture(s, maps.user))
 	gl.ActiveTexture(gl.TEXTURE0)
 
 	cull_back := pass != .Outline
@@ -509,6 +513,7 @@ r3d_gl_draw :: proc(
 	gl.BindSampler(7, material_sampler)
 	gl.BindSampler(8, material_sampler)
 	gl.BindSampler(9, material_sampler)
+	gl.BindSampler(11, material_sampler)
 
 	if pass == .Shadow || (pass == .Main && material.pipeline.x > 0.5) {
 		gl.Disable(gl.CULL_FACE)

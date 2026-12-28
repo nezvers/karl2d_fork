@@ -628,7 +628,9 @@ r3d_d3d11_end_pass :: proc(s: ^R3d_D3D11_State) {
 	no_views := [10]^d3d11.IShaderResourceView{}
 	dc->VSSetShaderResources(0, 3, &no_views[0])
 	dc->VSSetShaderResources(6, 4, &no_views[0])
+	dc->VSSetShaderResources(11, 1, &no_views[0])
 	dc->PSSetShaderResources(1, 10, &no_views[0])
+	dc->PSSetShaderResources(11, 1, &no_views[0])
 	dc->OMSetRenderTargets(0, nil, nil)
 	d3d11_log_messages(s.rb)
 }
@@ -763,6 +765,9 @@ r3d_d3d11_draw :: proc(
 	}
 	dc->PSSetShaderResources(6, 4, &map_views[0])
 	dc->VSSetShaderResources(6, 4, &map_views[0])
+	user_view := r3d_d3d11_native_view(s, maps.user)
+	dc->PSSetShaderResources(11, 1, &user_view)
+	dc->VSSetShaderResources(11, 1, &user_view)
 
 	pass_rasterizers := [R3d_Pass]int{.Main = 0, .Outline = 1, .Shadow = 2}
 	rasterizer_index := pass_rasterizers[pass]

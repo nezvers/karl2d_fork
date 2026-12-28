@@ -62,6 +62,7 @@ uniform sampler2D normal_tex;
 uniform sampler2D emissive_tex;
 uniform sampler2D occlusion_tex;
 uniform sampler2D metal_tex;
+uniform sampler2D user_tex;
 uniform sampler2DShadow shadow_map;
 
 // a custom shader of a smaller instance size gets INSTANCE_TEXELS defined by the backend before this file (R3d_Shader_Source.instance_texels)
