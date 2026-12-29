@@ -54,6 +54,7 @@ R3d_D3D11_State :: struct {
 	depth_state_blend: ^d3d11.IDepthStencilState,
 	blend_states: [R3d_Blend_Mode]^d3d11.IBlendState,
 	blend_state_coverage: ^d3d11.IBlendState, // opaque, alpha to coverage
+	blend_state_no_color: ^d3d11.IBlendState, // depth only (R3d_Material.depth_only)
 	globals_buffer: ^d3d11.IBuffer,
 	material_buffer: ^d3d11.IBuffer,
 	instance_texture: ^d3d11.ITexture2D,
@@ -268,6 +269,14 @@ r3d_d3d11_init :: proc(s: ^R3d_D3D11_State, rb_state: ^Render_Backend_State, max
 	}
 
 	if !d3d11_check(s.rb, device->CreateBlendState(&coverage_desc, &s.blend_state_coverage)) {
+		return false
+	}
+
+	no_color_desc := d3d11.BLEND_DESC {
+		RenderTarget = {0 = {RenderTargetWriteMask = 0}},
+	}
+
+	if !d3d11_check(s.rb, device->CreateBlendState(&no_color_desc, &s.blend_state_no_color)) {
 		return false
 	}
 
@@ -487,6 +496,7 @@ r3d_d3d11_shutdown :: proc(s: ^R3d_D3D11_State) {
 		if state != nil { state->Release() }
 	}
 	if s.blend_state_coverage != nil { s.blend_state_coverage->Release() }
+	if s.blend_state_no_color != nil { s.blend_state_no_color->Release() }
 	if s.globals_buffer != nil { s.globals_buffer->Release() }
 	if s.material_buffer != nil { s.material_buffer->Release() }
 	if s.instance_view != nil { s.instance_view->Release() }
@@ -790,7 +800,14 @@ r3d_d3d11_draw :: proc(
 		dc->OMSetBlendState(s.blend_states[mode], nil, ~u32(0))
 	} else {
 		dc->OMSetDepthStencilState(s.depth_state, 0)
-		dc->OMSetBlendState(s.blend_state_coverage if pass == .Main && material.pipeline.w > 0.5 else nil, nil, ~u32(0))
+		// pipeline.w: 1 alpha to coverage, 2 depth only
+		opaque_state: ^d3d11.IBlendState = nil
+		if pass == .Main && material.pipeline.w > 1.5 {
+			opaque_state = s.blend_state_no_color
+		} else if pass == .Main && material.pipeline.w > 0.5 {
+			opaque_state = s.blend_state_coverage
+		}
+		dc->OMSetBlendState(opaque_state, nil, ~u32(0))
 	}
 
 	if pass == .Main && material.pipeline.x > 0.5 {

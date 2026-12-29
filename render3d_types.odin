@@ -125,6 +125,9 @@ R3d_Material :: struct {
 	// an opaque material whose shader writes a coverage into alpha (a traced silhouette): on a multisampled target the alpha
 	// picks the samples it covers (alpha to coverage); one sample turns it into an alpha test
 	alpha_to_coverage: bool,
+	// writes depth only, no colour (a depth prepass into the target the shading pass draws into next, so each sample is shaded
+	// once); an opaque material, not blended
+	depth_only: bool,
 	toon_bands: f32,
 	toon_softness: f32,
 	toon_ramp_mix: f32,
