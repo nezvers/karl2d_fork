@@ -81,7 +81,7 @@ Two kinds, both one hardware compare per pixel (bilinear 2x2 PCF in the sampler)
 
 ## Blend modes
 
-`R3d_Material.blend` turns blending on (depth tested, not written), `blend_mode` picks the factors: `.Alpha` (SRC_ALPHA, ONE_MINUS_SRC_ALPHA, the default), `.Premultiplied` (ONE, ONE_MINUS_SRC_ALPHA) and `.Additive` (SRC_ALPHA, ONE); the alpha of the target is kept in all three. The mode reaches the shaders as `pipeline_params.y` = 1, 2, 3 (0: no blending). The built-in shader multiplies its colour by alpha in `.Premultiplied`, so a built-in material looks the same in `.Alpha` and `.Premultiplied`; a custom shader writes premultiplied colour itself, which lets one draw both cover (alpha) and add light (alpha 0).
+`R3d_Material.blend` turns blending on (depth tested, not written), `blend_mode` picks the factors: `.Alpha` (SRC_ALPHA, ONE_MINUS_SRC_ALPHA, the default), `.Premultiplied` (ONE, ONE_MINUS_SRC_ALPHA) and `.Additive` (SRC_ALPHA, ONE); the alpha of the target is kept in these three. `.Premultiplied_Coverage` blends colour as `.Premultiplied` and alpha with the same factors, so a layer cleared to 0 ends with its coverage in alpha (an offscreen layer laid over the picture later, as the half resolution particles of odin_utilities). The mode reaches the shaders as `pipeline_params.y` = 1, 2, 3, 4 (0: no blending). The built-in shader multiplies its colour by alpha in `.Premultiplied` and `.Premultiplied_Coverage`, so a built-in material looks the same in `.Alpha` and `.Premultiplied`; a custom shader writes premultiplied colour itself, which lets one draw both cover (alpha) and add light (alpha 0).
 
 ## Instance buffers
 

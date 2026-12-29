@@ -16,6 +16,9 @@ R3d_Blend_Mode :: enum u8 {
 	Alpha,
 	Premultiplied,
 	Additive,
+	// premultiplied, and the target's alpha takes the coverage (ONE, ONE_MINUS_SRC_ALPHA on alpha too; the others keep it): an offscreen layer
+	// cleared to 0 ends with what it covers in alpha and is laid over a picture with one more premultiplied draw
+	Premultiplied_Coverage,
 }
 
 // The source of a custom shader for each backend family: `glsl` for the GL and WebGL2 backends, `hlsl` for D3D11. A backend compiles the source of its family behind the shared prelude

@@ -236,10 +236,12 @@ r3d_d3d11_init :: proc(s: ^R3d_D3D11_State, rb_state: ^Render_Backend_State, max
 		return false
 	}
 
-	blend_factors := [R3d_Blend_Mode][2]d3d11.BLEND {
-		.Alpha = {.SRC_ALPHA, .INV_SRC_ALPHA},
-		.Premultiplied = {.ONE, .INV_SRC_ALPHA},
-		.Additive = {.SRC_ALPHA, .ONE},
+	// colour source and destination, then alpha source and destination
+	blend_factors := [R3d_Blend_Mode][4]d3d11.BLEND {
+		.Alpha = {.SRC_ALPHA, .INV_SRC_ALPHA, .ZERO, .ONE},
+		.Premultiplied = {.ONE, .INV_SRC_ALPHA, .ZERO, .ONE},
+		.Additive = {.SRC_ALPHA, .ONE, .ZERO, .ONE},
+		.Premultiplied_Coverage = {.ONE, .INV_SRC_ALPHA, .ONE, .INV_SRC_ALPHA},
 	}
 
 	for factors, mode in blend_factors {
@@ -250,8 +252,8 @@ r3d_d3d11_init :: proc(s: ^R3d_D3D11_State, rb_state: ^Render_Backend_State, max
 					SrcBlend = factors[0],
 					DestBlend = factors[1],
 					BlendOp = .ADD,
-					SrcBlendAlpha = .ZERO,
-					DestBlendAlpha = .ONE,
+					SrcBlendAlpha = factors[2],
+					DestBlendAlpha = factors[3],
 					BlendOpAlpha = .ADD,
 					RenderTargetWriteMask = u8(transmute(u32)d3d11.COLOR_WRITE_ENABLE_ALL),
 				},

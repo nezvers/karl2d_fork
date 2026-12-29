@@ -524,7 +524,9 @@ r3d_gl_draw :: proc(
 	if pass == .Main && material.pipeline.y > 0.5 {
 		gl.Enable(gl.BLEND)
 
-		if material.pipeline.y > 2.5 {
+		if material.pipeline.y > 3.5 {
+			gl.BlendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+		} else if material.pipeline.y > 2.5 {
 			gl.BlendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ZERO, gl.ONE)
 		} else if material.pipeline.y > 1.5 {
 			gl.BlendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE)
