@@ -256,10 +256,23 @@ void main() {
 
 			metallic = clamp(metallic, 0.0, 1.0);
 			roughness = clamp(roughness, 0.0, 1.0);
-			vec3 hv = normalize(l + v);
-			float shininess = 4.0 + 252.0 * (1.0 - roughness) * (1.0 - roughness);
-			float highlight = ndl > 0.0 ? pow(clamp(dot(n, hv), 0.0, 1.0), shininess) * shadowed : 0.0;
-			color = color * (1.0 - 0.65 * metallic) + (vec3(0.04 * (1.0 - metallic)) + base.rgb * metallic) * highlight;
+			// GGX, height correlated Smith visibility, Schlick Fresnel (the sun term of the Box3D samples) under the direct part of the
+			// shade, a sun of radiance sun_color * (1 - shade floor) * pi; the pi of the distribution cancels it
+			vec3 highlight = vec3(0.0);
+			if (ndl > 0.0) {
+				vec3 hv = normalize(l + v);
+				float a = max(roughness, 0.045) * max(roughness, 0.045);
+				float a2 = a * a;
+				float ndv = max(dot(n, v), 1e-4);
+				float ndh = clamp(dot(n, hv), 0.0, 1.0);
+				float d = ndh * ndh * (a2 - 1.0) + 1.0;
+				float vis = 0.5 / (ndl * sqrt(ndv * ndv * (1.0 - a2) + a2) + ndv * sqrt(ndl * ndl * (1.0 - a2) + a2) + 1e-5);
+				vec3 f0 = mix(vec3(0.04), base.rgb, metallic);
+				float t = 1.0 - clamp(dot(v, hv), 0.0, 1.0);
+				vec3 f = f0 + (vec3(1.0) - f0) * (t * t * t * t * t);
+				highlight = f * (a2 / (d * d) * vis * ndl * shadowed * (1.0 - toon.w)) * sun_color.rgb;
+			}
+			color = color * (1.0 - 0.65 * metallic) + highlight;
 		}
 
 		vec3 emit = emissive_params.rgb;
