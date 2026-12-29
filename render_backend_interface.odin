@@ -124,7 +124,8 @@ Render_Backend_Interface :: struct #all_or_none {
 	) -> (Render_Backend_Texture, Render_Target_Handle, bool),
 	
 	destroy_render_target: proc(s: ^Render_Backend_State, render_texture: Render_Target_Handle),
-	resolve_render_target: proc(s: ^Render_Backend_State, render_texture: Render_Target_Handle), // ODIN_PLUG: multisampled render textures
+	// ODIN_PLUG: multisampled render textures; `bound` is the target to leave bound (RENDER_TARGET_NONE: the window)
+	resolve_render_target: proc(s: ^Render_Backend_State, render_texture: Render_Target_Handle, bound: Render_Target_Handle),
 	
 	shader_format: sc.Target,
 

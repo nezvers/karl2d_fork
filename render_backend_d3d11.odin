@@ -916,7 +916,8 @@ d3d11_destroy_render_target :: proc(s: ^D3D11_State, render_target: Render_Targe
 }
 
 // ODIN_PLUG: multisampled render textures: writes the average of the samples into the texture that shaders read
-d3d11_resolve_render_target :: proc(s: ^D3D11_State, render_target: Render_Target_Handle) {
+// ResolveSubresource binds nothing, so `bound` stays as it is
+d3d11_resolve_render_target :: proc(s: ^D3D11_State, render_target: Render_Target_Handle, bound: Render_Target_Handle) {
 	if rt := hm.get(&s.render_targets, render_target); rt != nil && rt.msaa_texture != nil {
 		s.device_context->ResolveSubresource(rt.resolve_texture, 0, rt.msaa_texture, 0, rt.resolve_format)
 	}

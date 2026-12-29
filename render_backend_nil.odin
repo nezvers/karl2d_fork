@@ -132,7 +132,7 @@ rbnil_create_render_texture :: proc(
 	return Render_Backend_Texture(rbnil_handle(s)), Render_Target_Handle(rbnil_handle(s)), true
 }
 
-rbnil_resolve_render_target :: proc(s: ^RBNil_State, render_target: Render_Target_Handle) { // ODIN_PLUG: multisampled render textures
+rbnil_resolve_render_target :: proc(s: ^RBNil_State, render_target: Render_Target_Handle, bound: Render_Target_Handle) { // ODIN_PLUG: multisampled render textures
 }
 
 rbnil_destroy_render_target :: proc(s: ^RBNil_State, render_target: Render_Target_Handle) {

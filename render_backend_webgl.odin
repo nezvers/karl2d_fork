@@ -627,13 +627,19 @@ webgl_destroy_render_target :: proc(s: ^WebGL_State, render_target: Render_Targe
 }
 
 // ODIN_PLUG: multisampled render textures: writes the average of the samples into the texture that shaders read
-webgl_resolve_render_target :: proc(s: ^WebGL_State, render_target: Render_Target_Handle) {
+webgl_resolve_render_target :: proc(s: ^WebGL_State, render_target: Render_Target_Handle, bound: Render_Target_Handle) {
 	rt := hm.get(&s.render_targets, render_target)
 	if rt == nil || rt.samples <= 1 { return }
 	gl.BindFramebuffer(gl.READ_FRAMEBUFFER, rt.framebuffer)
 	gl.BindFramebuffer(gl.DRAW_FRAMEBUFFER, rt.resolve_framebuffer)
 	gl.BlitFramebuffer(0, 0, i32(rt.width), i32(rt.height), 0, 0, i32(rt.width), i32(rt.height), u32(gl.COLOR_BUFFER_BIT), gl.NEAREST)
-	gl.BindFramebuffer(gl.FRAMEBUFFER, 0)
+	// the blit took both bindings: the target that was drawn into is bound again (binding 0, the window, sent the rest of an
+	// r3d scene there, over the 2D drawing of the window)
+	if target := hm.get(&s.render_targets, bound); target != nil {
+		gl.BindFramebuffer(gl.FRAMEBUFFER, target.framebuffer)
+	} else {
+		gl.BindFramebuffer(gl.FRAMEBUFFER, 0)
+	}
 }
 
 webgl_get_texture_sampler :: proc(s: ^WebGL_State, sampler: Texture_Sampler) -> gl.Sampler {

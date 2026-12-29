@@ -6159,10 +6159,11 @@ create_render_texture :: proc(
 }
 
 // ODIN_PLUG: multisampled render textures: writes the average of the samples of a multisampled render texture into its
-// `texture` (nothing for one sample). Call it after drawing into it and before a shader or `draw_texture` reads it.
+// `texture` (nothing for one sample). Call it after drawing into it and before a shader or `draw_texture` reads it. The target
+// of `set_render_texture` stays bound, so a resolve between the draws of an r3d scene keeps them in that target.
 resolve_render_texture :: proc(render_texture: Render_Texture) {
 	draw_current_batch()
-	s.rb.resolve_render_target(s.rb_state, render_texture.render_target)
+	s.rb.resolve_render_target(s.rb_state, render_texture.render_target, s.current_render_target)
 }
 
 // Destroy a Render_Texture previously created using `create_render_texture`.
