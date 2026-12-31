@@ -54,6 +54,7 @@ R3d_WebGL_State :: struct {
 	sampler_point: gl.Sampler,
 	sampler_linear: gl.Sampler,
 	sampler_nearest: gl.Sampler,
+	float_linear: bool, // OES_texture_float_linear: without it a 32 bit float texture with a linear filter is incomplete and reads as zeros (a phone's Mali)
 	sampler_shadow: gl.Sampler,
 	shadow_texture: gl.Texture,
 	shadow_framebuffer: gl.Framebuffer,
@@ -226,6 +227,9 @@ r3d_webgl_init :: proc(s: ^R3d_WebGL_State, rb_state: ^Render_Backend_State, max
 	gl.SamplerParameteri(s.sampler_shadow, gl.TEXTURE_WRAP_T, i32(gl.CLAMP_TO_EDGE))
 	gl.SamplerParameteri(s.sampler_shadow, gl.TEXTURE_COMPARE_MODE, i32(gl.COMPARE_REF_TO_TEXTURE))
 	gl.SamplerParameteri(s.sampler_shadow, gl.TEXTURE_COMPARE_FUNC, i32(gl.GEQUAL))
+
+	s.float_linear = gl.IsExtensionSupported("OES_texture_float_linear")
+	if s.float_linear { gl.GetExtension("OES_texture_float_linear") }
 
 	s.shadow_framebuffer = gl.CreateFramebuffer()
 	return r3d_webgl_shadow_resize(s, 1)
@@ -438,6 +442,23 @@ r3d_webgl_end_pass :: proc(s: ^R3d_WebGL_State) {
 	gl.DepthMask(true)
 }
 
+// The sampler a texture is read with: `wanted`, except a 32 bit float texture where the device cannot filter them (then nearest, which the
+// shaders that read float atlases and depth by texel fetch want anyway)
+r3d_webgl_sampler :: proc(s: ^R3d_WebGL_State, texture: Render_Backend_Texture, wanted: gl.Sampler) -> gl.Sampler {
+	if s.float_linear || wanted != s.sampler_linear {
+		return wanted
+	}
+
+	if tex := hm.get(&s.rb.textures, texture); tex != nil {
+		#partial switch tex.format {
+		case .RGBA_32_Float, .RGB_32_Float, .RG_32_Float, .R_32_Float:
+			return s.sampler_nearest
+		}
+	}
+
+	return wanted
+}
+
 r3d_webgl_native_texture :: proc(s: ^R3d_WebGL_State, texture: Render_Backend_Texture) -> gl.Texture {
 	if tex := hm.get(&s.rb.textures, texture); tex != nil {
 		return tex.id
@@ -507,12 +528,13 @@ r3d_webgl_draw :: proc(
 	gl.CullFace(gl.BACK if cull_back else gl.FRONT)
 
 	material_sampler := s.sampler_nearest if material.pipeline.z > 0.5 else s.sampler_linear
-	gl.BindSampler(gl.Enum(1), material_sampler)
-	gl.BindSampler(gl.Enum(6), material_sampler)
-	gl.BindSampler(gl.Enum(7), material_sampler)
-	gl.BindSampler(gl.Enum(8), material_sampler)
-	gl.BindSampler(gl.Enum(9), material_sampler)
-	gl.BindSampler(gl.Enum(11), material_sampler)
+	gl.BindSampler(gl.Enum(1), r3d_webgl_sampler(s, albedo, material_sampler))
+	gl.BindSampler(gl.Enum(2), r3d_webgl_sampler(s, ramp, s.sampler_linear))
+	gl.BindSampler(gl.Enum(6), r3d_webgl_sampler(s, maps.normal, material_sampler))
+	gl.BindSampler(gl.Enum(7), r3d_webgl_sampler(s, maps.emissive, material_sampler))
+	gl.BindSampler(gl.Enum(8), r3d_webgl_sampler(s, maps.occlusion, material_sampler))
+	gl.BindSampler(gl.Enum(9), r3d_webgl_sampler(s, maps.metal, material_sampler))
+	gl.BindSampler(gl.Enum(11), r3d_webgl_sampler(s, maps.user, material_sampler))
 
 	if pass == .Shadow || (pass == .Main && material.pipeline.x > 0.5) {
 		gl.Disable(gl.CULL_FACE)
