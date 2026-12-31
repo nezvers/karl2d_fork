@@ -562,14 +562,17 @@ r3d_webgl_draw :: proc(
 
 	gl.UseProgram(gl.Program(shader.program) if shader.program != 0 else s.programs[pass])
 	gl.BindVertexArray(gl.VertexArrayObject(mesh.vertex_array))
-	// pipeline.w: 1 alpha to coverage, 2 depth only; each on for this draw only
+	// pipeline.w: 1 alpha to coverage, 2 depth only, 3 depth test always; each on for this draw only
 	coverage := pass == .Main && material.pipeline.w > 0.5 && material.pipeline.w < 1.5
-	no_color := pass == .Main && material.pipeline.w > 1.5
+	no_color := pass == .Main && material.pipeline.w > 1.5 && material.pipeline.w < 2.5
+	always := pass == .Main && material.pipeline.w > 2.5
+	if always { gl.DepthFunc(gl.ALWAYS) }
 	if coverage { gl.Enable(gl.SAMPLE_ALPHA_TO_COVERAGE) }
 	if no_color { gl.ColorMask(false, false, false, false) }
 	gl.DrawElementsInstanced(gl.TRIANGLES, mesh.index_count, gl.UNSIGNED_INT, 0, count)
 	if coverage { gl.Disable(gl.SAMPLE_ALPHA_TO_COVERAGE) }
 	if no_color { gl.ColorMask(true, true, true, true) }
+	if always { gl.DepthFunc(gl.GEQUAL) }
 }
 
 r3d_webgl_read_pixels :: proc(s: ^R3d_WebGL_State, target: Render_Target_Handle, width, height: int, format: Pixel_Format, out_rgba8: []u8, out_float: []f32) -> bool {

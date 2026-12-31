@@ -131,6 +131,9 @@ R3d_Material :: struct {
 	// writes depth only, no colour (a depth prepass into the target the shading pass draws into next, so each sample is shaded
 	// once); an opaque material, not blended
 	depth_only: bool,
+	// the depth test always passes (depth is still written): a draw that sets the depth of a region to its own, as a clear of a tile
+	// of a render texture that holds several views; an opaque material, not blended, not with depth_only
+	depth_always: bool,
 	toon_bands: f32,
 	toon_softness: f32,
 	toon_ramp_mix: f32,

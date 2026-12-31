@@ -52,6 +52,7 @@ R3d_D3D11_State :: struct {
 	rasterizers: [3]^d3d11.IRasterizerState,
 	depth_state: ^d3d11.IDepthStencilState,
 	depth_state_blend: ^d3d11.IDepthStencilState,
+	depth_state_always: ^d3d11.IDepthStencilState, // R3d_Material.depth_always
 	blend_states: [R3d_Blend_Mode]^d3d11.IBlendState,
 	blend_state_coverage: ^d3d11.IBlendState, // opaque, alpha to coverage
 	blend_state_no_color: ^d3d11.IBlendState, // depth only (R3d_Material.depth_only)
@@ -233,6 +234,13 @@ r3d_d3d11_init :: proc(s: ^R3d_D3D11_State, rb_state: ^Render_Backend_State, max
 	depth_blend_desc.DepthWriteMask = .ZERO
 
 	if !d3d11_check(s.rb, device->CreateDepthStencilState(&depth_blend_desc, &s.depth_state_blend)) {
+		return false
+	}
+
+	depth_always_desc := depth_desc
+	depth_always_desc.DepthFunc = .ALWAYS
+
+	if !d3d11_check(s.rb, device->CreateDepthStencilState(&depth_always_desc, &s.depth_state_always)) {
 		return false
 	}
 
@@ -494,6 +502,7 @@ r3d_d3d11_shutdown :: proc(s: ^R3d_D3D11_State) {
 	if s.input_layout != nil { s.input_layout->Release() }
 	if s.depth_state != nil { s.depth_state->Release() }
 	if s.depth_state_blend != nil { s.depth_state_blend->Release() }
+	if s.depth_state_always != nil { s.depth_state_always->Release() }
 	for state in s.blend_states {
 		if state != nil { state->Release() }
 	}
@@ -801,12 +810,12 @@ r3d_d3d11_draw :: proc(
 		mode := R3d_Blend_Mode(clamp(int(material.pipeline.y + 0.5) - 1, 0, len(R3d_Blend_Mode) - 1))
 		dc->OMSetBlendState(s.blend_states[mode], nil, ~u32(0))
 	} else {
-		dc->OMSetDepthStencilState(s.depth_state, 0)
-		// pipeline.w: 1 alpha to coverage, 2 depth only
+		// pipeline.w: 1 alpha to coverage, 2 depth only, 3 depth test always
+		dc->OMSetDepthStencilState(s.depth_state_always if pass == .Main && material.pipeline.w > 2.5 else s.depth_state, 0)
 		opaque_state: ^d3d11.IBlendState = nil
-		if pass == .Main && material.pipeline.w > 1.5 {
+		if pass == .Main && material.pipeline.w > 1.5 && material.pipeline.w < 2.5 {
 			opaque_state = s.blend_state_no_color
-		} else if pass == .Main && material.pipeline.w > 0.5 {
+		} else if pass == .Main && material.pipeline.w > 0.5 && material.pipeline.w < 1.5 {
 			opaque_state = s.blend_state_coverage
 		}
 		dc->OMSetBlendState(opaque_state, nil, ~u32(0))
