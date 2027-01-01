@@ -31,6 +31,7 @@ Special parameters (goes after the '--'):
 	-setup       Download Android SDKs and Java and put them in the 'build_android/sdk' folder. build_android will use these automatically.
 	-abis:<list> Comma separated list of CPU types to build for. Available: arm64-v8a (default), armeabi-v7a, x86_64, x86.
 	-orientation:<value> The screen orientation of the default manifest: landscape, portrait, sensorLandscape, ... (an android:screenOrientation value; default unspecified: the phone decides).
+	-assets-root:<dir> The folder that -assets paths are relative to, and that the APK paths count from (default: directory_name). It may be a parent of directory_name: a repository whose programs share one assets folder.
 	-assets:<path> A file, directory or pattern such as 'sprites/*.png', relative to 'directory_name'. It is put into the APK at the same relative path, so the game can load it using that path. Can be used multiple times.
 
 If 'directory_name/android/AndroidManifest.xml' exists, then it is used. A default manifest is used otherwise.
@@ -88,6 +89,7 @@ main :: proc() {
 	bundle_params: [dynamic]string
 	asset_patterns: [dynamic]string
 	orientation := "unspecified"
+	assets_root: string
 
 	for a in os.args[1:] {
 		if a == "-help" || a == "--help" {
@@ -100,6 +102,8 @@ main :: proc() {
 			ndk_param = a[len("-android-ndk:"):]
 		} else if strings.has_prefix(a, "-assets:") {
 			append(&asset_patterns, a[len("-assets:"):])
+		} else if strings.has_prefix(a, "-assets-root:") {
+			assets_root = a[len("-assets-root:"):]
 		} else if strings.has_prefix(a, "-orientation:") {
 			orientation = a[len("-orientation:"):]
 		} else if a == "-aab" {
@@ -327,8 +331,10 @@ main :: proc() {
 	assets_dir := path_join({app_dir, "assets"})
 	os.remove_all(assets_dir)
 
+	assets_base := dir if assets_root == "" else assets_root
+
 	for pattern in asset_patterns {
-		matches, glob_err := os.glob(path_join({dir, pattern}), context.allocator)
+		matches, glob_err := os.glob(path_join({assets_base, pattern}), context.allocator)
 		fmt.ensuref(glob_err == nil, "Failed finding assets %v. Error: %v", pattern, glob_err)
 
 		num_copied := 0
@@ -338,21 +344,21 @@ main :: proc() {
 				continue
 			}
 
-			relative_path, relative_err := os.get_relative_path(dir, match, context.allocator)
+			relative_path, relative_err := os.get_relative_path(assets_base, match, context.allocator)
 
 			fmt.ensuref(
 				relative_err == nil,
 				"Failed finding path of %v relative to %v. Error: %v",
 				match,
-				dir,
+				assets_base,
 				relative_err,
 			)
 
 			fmt.ensuref(
 				!strings.has_prefix(relative_path, ".."),
-				"Asset %v is outside %v. Assets must be inside the game directory.",
+				"Asset %v is outside %v. Assets must be inside the game directory (or -assets-root).",
 				match,
-				dir,
+				assets_base,
 			)
 
 			asset_path := path_join({assets_dir, relative_path})
