@@ -32,6 +32,8 @@ RENDER_BACKEND_D3D11 :: Render_Backend_Interface {
 	create_render_texture = d3d11_create_render_texture,
 	destroy_render_target = d3d11_destroy_render_target,
 	resolve_render_target = d3d11_resolve_render_target, // ODIN_PLUG: multisampled render textures
+	create_copy_texture = d3d11_create_copy_texture, // ODIN_PLUG: opacity groups
+	copy_target = d3d11_copy_target, // ODIN_PLUG: opacity groups
 	shader_format = .DXBC,
 	load_shader = d3d11_load_shader,
 	destroy_shader = d3d11_destroy_shader,
@@ -249,6 +251,7 @@ d3d11_init :: proc(
 }
 
 d3d11_shutdown :: proc(s: ^D3D11_State) {
+	if s.resolve_copy != nil { s.resolve_copy->Release() } // ODIN_PLUG: opacity groups
 	s.framebuffer_view->Release()
 	s.framebuffer->Release()
 	s.device_context->Release()
@@ -923,6 +926,99 @@ d3d11_resolve_render_target :: proc(s: ^D3D11_State, render_target: Render_Targe
 	}
 }
 
+// ODIN_PLUG: opacity groups: what `source` draws into
+_d3d11_target_texture :: proc(s: ^D3D11_State, source: Render_Target_Handle) -> ^d3d11.ITexture2D {
+	if rt := hm.get(&s.render_targets, source); rt != nil {
+		return rt.msaa_texture != nil ? rt.msaa_texture : rt.resolve_texture
+	}
+	return s.framebuffer
+}
+
+// ODIN_PLUG: opacity groups: a copy needs the format of its source, and the window is BGRA
+d3d11_create_copy_texture :: proc(s: ^D3D11_State, source: Render_Target_Handle, width: int, height: int) -> (Render_Backend_Texture, bool) {
+	desc: d3d11.TEXTURE2D_DESC
+	_d3d11_target_texture(s, source)->GetDesc(&desc)
+	desc.Width, desc.Height = u32(width), u32(height)
+	desc.MipLevels = 1
+	desc.SampleDesc = {Count = 1}
+	desc.Usage = .DEFAULT
+	desc.BindFlags = {.SHADER_RESOURCE}
+	desc.CPUAccessFlags = {}
+	desc.MiscFlags = {}
+	texture: ^d3d11.ITexture2D
+
+	if !d3d11_check(s, s.device->CreateTexture2D(&desc, nil, &texture)) {
+		return {}, false
+	}
+
+	view: ^d3d11.IShaderResourceView
+
+	if !d3d11_check(s, s.device->CreateShaderResourceView(texture, nil, &view)) {
+		texture->Release()
+		return {}, false
+	}
+
+	handle, add_err := hm.add(&s.textures, D3D11_Texture{tex = texture, view = view, format = .RGBA_8_Norm})
+
+	if add_err != nil {
+		view->Release()
+		texture->Release()
+		return {}, false
+	}
+
+	return handle, true
+}
+
+// ODIN_PLUG: opacity groups
+d3d11_copy_target :: proc(s: ^D3D11_State, source: Render_Target_Handle, x, y, width, height: int, texture: Render_Backend_Texture, texture_height: int) -> bool {
+	tex := hm.get(&s.textures, texture)
+
+	if tex == nil {
+		return false
+	}
+
+	from := _d3d11_target_texture(s, source)
+	from_desc, to_desc: d3d11.TEXTURE2D_DESC
+	from->GetDesc(&from_desc)
+	tex.tex->GetDesc(&to_desc)
+
+	if from_desc.Format != to_desc.Format {
+		return false
+	}
+
+	// only a whole texture can be resolved
+	if from_desc.SampleDesc.Count > 1 {
+		have: d3d11.TEXTURE2D_DESC
+
+		if s.resolve_copy != nil {
+			s.resolve_copy->GetDesc(&have)
+		}
+
+		if have.Width != from_desc.Width || have.Height != from_desc.Height || have.Format != from_desc.Format {
+			if s.resolve_copy != nil {
+				s.resolve_copy->Release()
+				s.resolve_copy = nil
+			}
+
+			desc := from_desc
+			desc.SampleDesc = {Count = 1}
+			desc.BindFlags = {.SHADER_RESOURCE}
+			desc.MiscFlags = {}
+
+			if !d3d11_check(s, s.device->CreateTexture2D(&desc, nil, &s.resolve_copy)) {
+				return false
+			}
+		}
+
+		s.device_context->ResolveSubresource(s.resolve_copy, 0, from, 0, from_desc.Format)
+		from = s.resolve_copy
+	}
+
+	box := d3d11.BOX { u32(x), u32(y), 0, u32(x + width), u32(y + height), 1 }
+	s.device_context->CopySubresourceRegion(tex.tex, 0, 0, 0, 0, from, 0, &box)
+	return true
+}
+
 d3d11_load_texture :: proc(
 	s: ^D3D11_State,
 	data: [][]u8,
@@ -1262,6 +1358,7 @@ D3D11_State :: struct {
 	rasterizer_state: ^d3d11.IRasterizerState,
 	device: ^d3d11.IDevice,
 	framebuffer: ^d3d11.ITexture2D,
+	resolve_copy: ^d3d11.ITexture2D, // ODIN_PLUG: opacity groups: the average of the samples of a multisampled source
 	blend_state_alpha: ^d3d11.IBlendState,
 	blend_state_premultiplied_alpha: ^d3d11.IBlendState,
 	blend_state_additive: ^d3d11.IBlendState,

@@ -127,6 +127,11 @@ Render_Backend_Interface :: struct #all_or_none {
 	// ODIN_PLUG: multisampled render textures; `bound` is the target to leave bound (RENDER_TARGET_NONE: the window)
 	resolve_render_target: proc(s: ^Render_Backend_State, render_texture: Render_Target_Handle, bound: Render_Target_Handle),
 	
+	// ODIN_PLUG: opacity groups: a texture that `copy_target` can copy `source` into (RENDER_TARGET_NONE: the window), and the copy of a part
+	// of it into the corner of that texture (measured from the top). False when the texture does not fit the source or it cannot be read.
+	create_copy_texture: proc(s: ^Render_Backend_State, source: Render_Target_Handle, width: int, height: int) -> (Render_Backend_Texture, bool),
+	copy_target: proc(s: ^Render_Backend_State, source: Render_Target_Handle, x, y, width, height: int, texture: Render_Backend_Texture, texture_height: int) -> bool,
+
 	shader_format: sc.Target,
 
 	load_shader: proc(

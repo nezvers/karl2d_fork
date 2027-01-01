@@ -23,6 +23,8 @@ RENDER_BACKEND_NIL :: Render_Backend_Interface {
 	create_render_texture = rbnil_create_render_texture,
 	destroy_render_target = rbnil_destroy_render_target,
 	resolve_render_target = rbnil_resolve_render_target, // ODIN_PLUG: multisampled render textures
+	create_copy_texture = rbnil_create_copy_texture, // ODIN_PLUG: opacity groups
+	copy_target = rbnil_copy_target, // ODIN_PLUG: opacity groups
 	shader_format = .GLSL_330,
 	load_shader = rbnil_load_shader,
 	destroy_shader = rbnil_destroy_shader,
@@ -133,6 +135,16 @@ rbnil_create_render_texture :: proc(
 }
 
 rbnil_resolve_render_target :: proc(s: ^RBNil_State, render_target: Render_Target_Handle, bound: Render_Target_Handle) { // ODIN_PLUG: multisampled render textures
+}
+
+// ODIN_PLUG: opacity groups
+rbnil_create_copy_texture :: proc(s: ^RBNil_State, source: Render_Target_Handle, width: int, height: int) -> (Render_Backend_Texture, bool) {
+	return {}, false
+}
+
+// ODIN_PLUG: opacity groups
+rbnil_copy_target :: proc(s: ^RBNil_State, source: Render_Target_Handle, x, y, width, height: int, texture: Render_Backend_Texture, texture_height: int) -> bool {
+	return false
 }
 
 rbnil_destroy_render_target :: proc(s: ^RBNil_State, render_target: Render_Target_Handle) {

@@ -32,6 +32,8 @@ RENDER_BACKEND_GL :: Render_Backend_Interface {
 	create_render_texture = gl_create_render_texture,
 	destroy_render_target = gl_destroy_render_target,
 	resolve_render_target = gl_resolve_render_target, // ODIN_PLUG: multisampled render textures
+	create_copy_texture = gl_create_copy_texture, // ODIN_PLUG: opacity groups
+	copy_target = gl_copy_target, // ODIN_PLUG: opacity groups
 	shader_format = GL_SHADER_FORMAT,
 	load_shader = gl_load_shader,
 	destroy_shader = gl_destroy_shader,
@@ -88,6 +90,7 @@ GL_Render_Target :: struct {
 	// that `framebuffer` draws into and the frame buffer of the texture that a resolve writes
 	samples: int,
 	color_renderbuffer: u32,
+	format: Pixel_Format, // ODIN_PLUG: opacity groups
 	resolve_framebuffer: u32,
 }
 
@@ -622,6 +625,7 @@ gl_create_render_texture :: proc(
 		width = width,
 		height = height,
 		samples = max(samples, 1), // ODIN_PLUG: multisampled render textures
+		format = format, // ODIN_PLUG: opacity groups
 	}
 
 	// ODIN_PLUG: multisampled render textures: with samples, `framebuffer` draws into multisampled renderbuffers and
@@ -730,6 +734,70 @@ gl_resolve_render_target :: proc(s: ^GL_State, render_target: Render_Target_Hand
 	} else {
 		gl.BindFramebuffer(gl.FRAMEBUFFER, 0)
 	}
+}
+
+// ODIN_PLUG: opacity groups: a multisampled target has no texture to read (the window resolves by itself)
+gl_create_copy_texture :: proc(s: ^GL_State, source: Render_Target_Handle, width: int, height: int) -> (Render_Backend_Texture, bool) {
+	format := Pixel_Format.RGBA_8_Norm
+
+	if rt := hm.get(&s.render_targets, source); rt != nil {
+		if rt.samples > 1 {
+			return {}, false
+		}
+		format = rt.format
+	}
+
+	empty_data: [1][]u8
+	internal_format := gl_translate_pixel_format(format).internal_format
+
+	if source != RENDER_TARGET_NONE {
+		internal_format, _ = gl_render_texture_internal_format(s, format)
+	}
+
+	texture, texture_ok := _gl_create_texture(width, height, format, internal_format, empty_data[:])
+
+	if !texture_ok {
+		return {}, false
+	}
+
+	handle, add_err := hm.add(&s.textures, texture)
+
+	if add_err != nil {
+		gl.DeleteTextures(1, &texture.id)
+		return {}, false
+	}
+
+	return handle, true
+}
+
+// ODIN_PLUG: opacity groups
+gl_copy_target :: proc(s: ^GL_State, source: Render_Target_Handle, x, y, width, height: int, texture: Render_Backend_Texture, texture_height: int) -> bool {
+	tex := hm.get(&s.textures, texture)
+
+	if tex == nil {
+		return false
+	}
+
+	target_height := s.height
+
+	if rt := hm.get(&s.render_targets, source); rt != nil {
+		if rt.samples > 1 || rt.format != tex.format {
+			return false
+		}
+		gl.BindFramebuffer(gl.FRAMEBUFFER, rt.framebuffer)
+		target_height = rt.height
+	} else {
+		if tex.format != .RGBA_8_Norm {
+			return false
+		}
+		gl.BindFramebuffer(gl.FRAMEBUFFER, 0)
+	}
+
+	// rows count from the bottom, in the copy too: it is drawn flipped like a render texture
+	gl.BindTexture(gl.TEXTURE_2D, tex.id)
+	gl.CopyTexSubImage2D(gl.TEXTURE_2D, 0, 0, i32(texture_height - height), i32(x), i32(target_height - y - height), i32(width), i32(height))
+	gl.BindTexture(gl.TEXTURE_2D, 0)
+	return true
 }
 
 gl_get_texture_sampler :: proc(s: ^GL_State, sampler: Texture_Sampler) -> u32 {

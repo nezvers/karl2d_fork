@@ -367,6 +367,7 @@ shutdown :: proc() {
 
 	delete(s.events)
 	_destroy_font(FONT_DEFAULT)
+	for group in s.opacity_groups { if group.texture != TEXTURE_NONE { destroy_texture(group.texture) } } // ODIN_PLUG: opacity groups
 	destroy_texture(s.font_atlas_texture)
 	fc.destroy_cache(&s.font_cache)
 	destroy_texture(s.shape_drawing_texture)
@@ -6184,6 +6185,119 @@ resolve_render_texture :: proc(render_texture: Render_Texture) {
 	s.rb.resolve_render_target(s.rb_state, render_texture.render_target, s.current_render_target)
 }
 
+// ODIN_PLUG: opacity groups: everything drawn until `end_opacity_group` is blended as one picture, so what lies over something
+// else hides it, however faint both are. `rect` (of the current camera, else of the screen) holds all of it. What is there
+// already is copied, and the end draws it over the group again: nothing else about the drawing changes. Groups nest. False when
+// it cannot be done (a multisampled render texture on GL, too many inside of each other): then do not end it.
+begin_opacity_group :: proc(rect: Rect) -> bool {
+	if s.opacity_group_count >= len(s.opacity_groups) {
+		return false
+	}
+
+	rect := rect
+
+	if camera, has_camera := s.current_camera.?; has_camera {
+		low, high := Vec2(max(f32)), Vec2(min(f32))
+
+		for corner in ([4]Vec2 {{rect.x, rect.y}, {rect.x + rect.w, rect.y}, {rect.x, rect.y + rect.h}, {rect.x + rect.w, rect.y + rect.h}}) {
+			point := camera_to_screen(corner, camera)
+			low, high = linalg.min(low, point), linalg.max(high, point)
+		}
+
+		rect = {low.x, low.y, high.x - low.x, high.y - low.y}
+	}
+
+	target_width, target_height := s.current_render_target_width, s.current_render_target_height
+
+	if s.current_render_target == RENDER_TARGET_NONE {
+		target_width, target_height = pf.get_screen_width(s.pf_state), pf.get_screen_height(s.pf_state)
+	}
+
+	left := clamp(int(math.floor(rect.x)), 0, target_width)
+	top := clamp(int(math.floor(rect.y)), 0, target_height)
+	width := clamp(int(math.ceil(rect.x + rect.w)), left, target_width) - left
+	height := clamp(int(math.ceil(rect.y + rect.h)), top, target_height) - top
+	group := &s.opacity_groups[s.opacity_group_count]
+	group.rect = {f32(left), f32(top), f32(width), f32(height)}
+
+	if width > 0 && height > 0 {
+		draw_current_batch()
+		copied := false
+
+		if tex := hm.get(&s.textures, group.texture); tex != nil && tex.width >= width && tex.height >= height {
+			copied = s.rb.copy_target(s.rb_state, s.current_render_target, left, top, width, height, tex.rb_texture, tex.height)
+		}
+
+		if !copied {
+			have_width, have_height := 0, 0
+
+			if tex := hm.get(&s.textures, group.texture); tex != nil {
+				have_width, have_height = tex.width, tex.height
+				destroy_texture(group.texture)
+			}
+
+			group.texture = TEXTURE_NONE
+			texture_width := max(have_width, (width + 127) / 128 * 128)
+			texture_height := max(have_height, (height + 127) / 128 * 128)
+			rb_texture, created := s.rb.create_copy_texture(s.rb_state, s.current_render_target, texture_width, texture_height)
+
+			if !created {
+				return false
+			}
+
+			texture, add_err := hm.add(&s.textures, {
+				rb_texture = rb_texture,
+				width = texture_width,
+				height = texture_height,
+				format = .RGBA_8_Norm,
+				mip_levels = 1,
+				flip_y = s.rb.flip_render_textures,
+			})
+
+			if add_err != nil {
+				s.rb.destroy_texture(s.rb_state, rb_texture)
+				return false
+			}
+
+			group.texture = texture
+
+			if !s.rb.copy_target(s.rb_state, s.current_render_target, left, top, width, height, rb_texture, texture_height) {
+				return false
+			}
+		}
+	}
+
+	s.opacity_group_count += 1
+	return true
+}
+
+// ODIN_PLUG: opacity groups
+end_opacity_group :: proc(opacity: f32) {
+	if s.opacity_group_count == 0 {
+		return
+	}
+
+	s.opacity_group_count -= 1
+	group := s.opacity_groups[s.opacity_group_count]
+	back := u8(clamp(1 - opacity, 0, 1) * 255 + 0.5)
+
+	if back == 0 || group.rect.w <= 0 || group.rect.h <= 0 {
+		return
+	}
+
+	camera, shader, blend_mode := s.current_camera, s.current_shader, s.current_blend_mode
+	set_camera(nil)
+	set_shader(nil)
+	// in two steps, since the alpha of what was copied is not to count: the group gets darker, then the rest is added. Both
+	// premultiplied: an opaque target stays opaque (`.Alpha` would leave it a little see-through)
+	set_blend_mode(.Premultiplied_Alpha)
+	draw_rect(group.rect, {0, 0, 0, back})
+	draw_texture_rect(group.texture, {0, 0, group.rect.w, group.rect.h}, {group.rect.x, group.rect.y}, tint = {back, back, back, 0})
+	set_blend_mode(blend_mode)
+	set_shader(shader)
+	set_camera(camera)
+}
+
 // Destroy a Render_Texture previously created using `create_render_texture`.
 destroy_render_texture :: proc(render_texture: Render_Texture) {
 	if s.current_draw_call.render_target == render_texture.render_target {
@@ -8061,6 +8175,12 @@ Load_Texture_Options :: struct {
 	mip_levels: int,
 }
 
+// ODIN_PLUG: opacity groups: what was drawn in `rect` of the target before the group
+Opacity_Group :: struct {
+	texture: Texture,
+	rect: Rect,
+}
+
 Blend_Mode :: enum {
 	Alpha,
 
@@ -8839,6 +8959,10 @@ State :: struct {
 	current_render_target_width: int,
 	current_render_target_height: int,
 	current_blend_mode: Blend_Mode,
+
+	// ODIN_PLUG: opacity groups: the open ones, and their textures, which stay for the next group at the same depth
+	opacity_groups: [8]Opacity_Group,
+	opacity_group_count: int,
 
 	// Recorded but not drawn yet. They all point into `vertex_buffer_cpu`.
 	batch_draw_calls: [dynamic]Draw_Call,

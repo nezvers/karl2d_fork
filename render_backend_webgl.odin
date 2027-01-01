@@ -29,6 +29,8 @@ RENDER_BACKEND_WEBGL :: Render_Backend_Interface {
 	create_render_texture = webgl_create_render_texture,
 	destroy_render_target = webgl_destroy_render_target,
 	resolve_render_target = webgl_resolve_render_target, // ODIN_PLUG: multisampled render textures
+	create_copy_texture = webgl_create_copy_texture, // ODIN_PLUG: opacity groups
+	copy_target = webgl_copy_target, // ODIN_PLUG: opacity groups
 	shader_format = .GLSL_ES_300,
 	load_shader = webgl_load_shader,
 	destroy_shader = webgl_destroy_shader,
@@ -75,6 +77,7 @@ WebGL_Render_Target :: struct {
 	// ODIN_PLUG: multisampled render textures: see GL_Render_Target
 	samples: int,
 	color_renderbuffer: gl.Renderbuffer,
+	format: Pixel_Format, // ODIN_PLUG: opacity groups
 	resolve_framebuffer: gl.Framebuffer,
 }
 
@@ -530,6 +533,7 @@ webgl_create_render_texture :: proc(
 		width = width,
 		height = height,
 		samples = max(samples, 1), // ODIN_PLUG: multisampled render textures
+		format = format, // ODIN_PLUG: opacity groups
 	}
 
 	// ODIN_PLUG: multisampled render textures: with samples, `framebuffer` draws into multisampled renderbuffers and
@@ -640,6 +644,64 @@ webgl_resolve_render_target :: proc(s: ^WebGL_State, render_target: Render_Targe
 	} else {
 		gl.BindFramebuffer(gl.FRAMEBUFFER, 0)
 	}
+}
+
+// ODIN_PLUG: opacity groups: a multisampled target has no texture to read (the window resolves by itself)
+webgl_create_copy_texture :: proc(s: ^WebGL_State, source: Render_Target_Handle, width: int, height: int) -> (Render_Backend_Texture, bool) {
+	format := Pixel_Format.RGBA_8_Norm
+
+	if rt := hm.get(&s.render_targets, source); rt != nil {
+		if rt.samples > 1 {
+			return {}, false
+		}
+		format = rt.format
+	}
+
+	empty_data: [1][]u8
+	texture, texture_ok := _webgl_create_texture(width, height, format, empty_data[:])
+
+	if !texture_ok {
+		return {}, false
+	}
+
+	handle, add_err := hm.add(&s.textures, texture)
+
+	if add_err != nil {
+		gl.DeleteTexture(texture.id)
+		return {}, false
+	}
+
+	return handle, true
+}
+
+// ODIN_PLUG: opacity groups
+webgl_copy_target :: proc(s: ^WebGL_State, source: Render_Target_Handle, x, y, width, height: int, texture: Render_Backend_Texture, texture_height: int) -> bool {
+	tex := hm.get(&s.textures, texture)
+
+	if tex == nil {
+		return false
+	}
+
+	target_height := s.height
+
+	if rt := hm.get(&s.render_targets, source); rt != nil {
+		if rt.samples > 1 || rt.format != tex.format {
+			return false
+		}
+		gl.BindFramebuffer(gl.FRAMEBUFFER, rt.framebuffer)
+		target_height = rt.height
+	} else {
+		if tex.format != .RGBA_8_Norm {
+			return false
+		}
+		gl.BindFramebuffer(gl.FRAMEBUFFER, 0)
+	}
+
+	// rows count from the bottom, in the copy too: it is drawn flipped like a render texture
+	gl.BindTexture(gl.TEXTURE_2D, tex.id)
+	gl.CopyTexSubImage2D(gl.TEXTURE_2D, 0, 0, i32(texture_height - height), i32(x), i32(target_height - y - height), i32(width), i32(height))
+	gl.BindTexture(gl.TEXTURE_2D, 0)
+	return true
 }
 
 webgl_get_texture_sampler :: proc(s: ^WebGL_State, sampler: Texture_Sampler) -> gl.Sampler {

@@ -1231,6 +1231,15 @@ create_render_texture :: proc(
 // of `set_render_texture` stays bound, so a resolve between the draws of an r3d scene keeps them in that target.
 resolve_render_texture :: proc(render_texture: Render_Texture)
 
+// ODIN_PLUG: opacity groups: everything drawn until `end_opacity_group` is blended as one picture, so what lies over something
+// else hides it, however faint both are. `rect` (of the current camera, else of the screen) holds all of it. What is there
+// already is copied, and the end draws it over the group again: nothing else about the drawing changes. Groups nest. False when
+// it cannot be done (a multisampled render texture on GL, too many inside of each other): then do not end it.
+begin_opacity_group :: proc(rect: Rect) -> bool
+
+// ODIN_PLUG: opacity groups
+end_opacity_group :: proc(opacity: f32)
+
 // Destroy a Render_Texture previously created using `create_render_texture`.
 destroy_render_texture :: proc(render_texture: Render_Texture)
 
@@ -1800,6 +1809,12 @@ Load_Texture_Options :: struct {
 	// generated. If greater than zero, then only that many mip levels will be generated. Maximum
 	// value is given by `get_max_mip_levels(width, height)`.
 	mip_levels: int,
+}
+
+// ODIN_PLUG: opacity groups: what was drawn in `rect` of the target before the group
+Opacity_Group :: struct {
+	texture: Texture,
+	rect: Rect,
 }
 
 Blend_Mode :: enum {
@@ -2578,6 +2593,10 @@ State :: struct {
 	current_render_target_width: int,
 	current_render_target_height: int,
 	current_blend_mode: Blend_Mode,
+
+	// ODIN_PLUG: opacity groups: the open ones, and their textures, which stay for the next group at the same depth
+	opacity_groups: [8]Opacity_Group,
+	opacity_group_count: int,
 
 	// Recorded but not drawn yet. They all point into `vertex_buffer_cpu`.
 	batch_draw_calls: [dynamic]Draw_Call,
