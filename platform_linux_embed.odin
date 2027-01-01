@@ -1,4 +1,5 @@
 #+build linux
+#+build !linux:android
 package karl2d
 
 import "platform_bindings/linux/glx"
