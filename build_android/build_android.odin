@@ -26,6 +26,7 @@ ACTIVITY_NAME :: "org.odin_lang.OdinActivity"
 USAGE :: `Usage: 'odin run karl2d/build_android -- directory_name -extra -parameters' Any extra parameter that start with a dash will be passed on to Odin compiler.
 
 Special parameters (goes after the '--'):
+	-aab         Make an Android App Bundle (.aab, for Google Play) instead of an APK. Needs ODIN_ANDROID_BUNDLETOOL (path of bundletool-all-<version>.jar) and a keystore with an alias (-android-keystore:<file> -android-keystore-alias:<alias> -android-keystore-password:<password>).
 	-run         Install the APK on a connected Android device (USB debugging must be on).
 	-setup       Download Android SDKs and Java and put them in the 'build_android/sdk' folder. build_android will use these automatically.
 	-abis:<list> Comma separated list of CPU types to build for. Available: arm64-v8a (default), armeabi-v7a, x86_64, x86.
@@ -79,6 +80,7 @@ main :: proc() {
 	ndk_param: string
 	abis_param := DEFAULT_ABIS
 	run_on_device: bool
+	app_bundle: bool
 	has_minimum_os_version: bool
 	has_keystore_param: bool
 	build_params: [dynamic]string
@@ -96,6 +98,8 @@ main :: proc() {
 			ndk_param = a[len("-android-ndk:"):]
 		} else if strings.has_prefix(a, "-assets:") {
 			append(&asset_patterns, a[len("-assets:"):])
+		} else if a == "-aab" {
+			app_bundle = true
 		} else if a == "-run" {
 			run_on_device = true
 		} else if strings.has_prefix(a, "-minimum-os-version:") {
@@ -477,7 +481,7 @@ main :: proc() {
 		}
 	}
 
-	apk_path := path_join({bin_android_dir, fmt.tprintf("%v.apk", dir_name)})
+	apk_path := path_join({bin_android_dir, fmt.tprintf("%v.%v", dir_name, "aab" if app_bundle else "apk")})
 	bundle_command: [dynamic]string
 
 	append(&bundle_command, ..[]string {
@@ -495,7 +499,12 @@ main :: proc() {
 		os.exit(1)
 	}
 
-	fmt.printfln("Success. The apk is at `%v`.", apk_path)
+	fmt.printfln("Success. The %v is at `%v`.", "aab" if app_bundle else "apk", apk_path)
+
+	if run_on_device && app_bundle {
+		fmt.eprintln("-run installs an APK: an .aab is uploaded to Google Play (or turned into APKs with bundletool build-apks).")
+		os.exit(1)
+	}
 
 	if run_on_device {
 		adb_path := path_join({sdk_path, "platform-tools", "adb"})
