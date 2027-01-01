@@ -613,6 +613,11 @@ r3d_gl_read_pixels :: proc(s: ^R3d_GL_State, target: Render_Target_Handle, width
 }
 
 r3d_gl_timer_begin :: proc(s: ^R3d_GL_State) -> bool {
+	// OpenGL ES has no TIME_ELAPSED query in core (it is the extension EXT_disjoint_timer_query): the entry points are not loaded and a call jumps to address 0
+	when GL_ES {
+		return false
+	}
+
 	if s.timer_queries[0] == 0 {
 		gl.GenQueries(R3D_TIMER_QUERIES, &s.timer_queries[0])
 
