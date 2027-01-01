@@ -6,6 +6,7 @@
 		<activity
 			android:name="org.odin_lang.OdinActivity"
 			android:exported="true"
+			android:screenOrientation="KARL2D_ORIENTATION"
 			android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
 			android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode">
 			<meta-data android:name="android.app.lib_name" android:value="main"/>

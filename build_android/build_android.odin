@@ -30,6 +30,7 @@ Special parameters (goes after the '--'):
 	-run         Install the APK on a connected Android device (USB debugging must be on).
 	-setup       Download Android SDKs and Java and put them in the 'build_android/sdk' folder. build_android will use these automatically.
 	-abis:<list> Comma separated list of CPU types to build for. Available: arm64-v8a (default), armeabi-v7a, x86_64, x86.
+	-orientation:<value> The screen orientation of the default manifest: landscape, portrait, sensorLandscape, ... (an android:screenOrientation value; default unspecified: the phone decides).
 	-assets:<path> A file, directory or pattern such as 'sprites/*.png', relative to 'directory_name'. It is put into the APK at the same relative path, so the game can load it using that path. Can be used multiple times.
 
 If 'directory_name/android/AndroidManifest.xml' exists, then it is used. A default manifest is used otherwise.
@@ -86,6 +87,7 @@ main :: proc() {
 	build_params: [dynamic]string
 	bundle_params: [dynamic]string
 	asset_patterns: [dynamic]string
+	orientation := "unspecified"
 
 	for a in os.args[1:] {
 		if a == "-help" || a == "--help" {
@@ -98,6 +100,8 @@ main :: proc() {
 			ndk_param = a[len("-android-ndk:"):]
 		} else if strings.has_prefix(a, "-assets:") {
 			append(&asset_patterns, a[len("-assets:"):])
+		} else if strings.has_prefix(a, "-orientation:") {
+			orientation = a[len("-orientation:"):]
 		} else if a == "-aab" {
 			app_bundle = true
 		} else if a == "-run" {
@@ -422,6 +426,13 @@ main :: proc() {
 			manifest,
 			"KARL2D_APP_LABEL",
 			dir_name,
+			context.allocator,
+		)
+
+		manifest, _ = strings.replace_all(
+			manifest,
+			"KARL2D_ORIENTATION",
+			orientation,
 			context.allocator,
 		)
 	}
