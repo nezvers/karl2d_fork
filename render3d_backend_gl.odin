@@ -64,7 +64,8 @@ R3d_GL_State :: struct {
 
 // The program of a shader text (the built-in one, or the GLSL of a custom shader) behind the shared prelude
 r3d_gl_build_program :: proc(shader: string, pass: R3d_Pass, instance_texels: int = 0) -> (program: u32, ok: bool) {
-	header := "#version 330 core\n"
+	// an Android phone has OpenGL ES 3.x: the WebGL2 header (the same shader text compiles there)
+	header := "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp sampler2DShadow;\n" when GL_ES else "#version 330 core\n"
 	pass_defines := [R3d_Pass]string{.Main = "", .Outline = "#define R3D_OUTLINE\n", .Shadow = "#define R3D_SHADOW\n"}
 	defines := pass_defines[pass]
 
@@ -240,7 +241,13 @@ r3d_gl_shadow_resize :: proc(s: ^R3d_GL_State, size: int) -> bool {
 	gl.BindTexture(gl.TEXTURE_2D, 0)
 	gl.BindFramebuffer(gl.FRAMEBUFFER, s.shadow_framebuffer)
 	gl.FramebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, s.shadow_texture, 0)
-	gl.DrawBuffer(gl.NONE)
+	// glDrawBuffer is desktop only (an ES context has no such function: the loader leaves it nil)
+	when GL_ES {
+		none := u32(gl.NONE)
+		gl.DrawBuffers(1, &none)
+	} else {
+		gl.DrawBuffer(gl.NONE)
+	}
 	gl.ReadBuffer(gl.NONE)
 	complete := gl.CheckFramebufferStatus(gl.FRAMEBUFFER) == gl.FRAMEBUFFER_COMPLETE
 	gl.BindFramebuffer(gl.FRAMEBUFFER, 0)
