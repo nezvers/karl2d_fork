@@ -40,6 +40,9 @@ Platform_Interface :: struct #all_or_none {
 	is_cursor_hidden: proc(s: ^Platform_State) -> bool,
 	set_mouse_locked: proc(s: ^Platform_State, locked: bool),
 	is_mouse_locked: proc(s: ^Platform_State) -> bool,
+	// optional (nil where a platform has no on-screen keyboard): shows or hides it, and says how many pixels of the window it covers at the bottom
+	set_soft_keyboard_visible: proc(s: ^Platform_State, visible: bool),
+	get_soft_keyboard_height: proc(s: ^Platform_State) -> f32,
 	create_custom_cursor: proc(
 		s: ^Platform_State,
 		image: Image,

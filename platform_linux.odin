@@ -40,6 +40,9 @@ PLATFORM_LINUX :: Platform_Interface {
 	is_cursor_hidden = linux_is_cursor_hidden,
 	set_mouse_locked = linux_set_mouse_locked,
 	is_mouse_locked = linux_is_mouse_locked,
+	// no on screen keyboard here
+	set_soft_keyboard_visible = nil,
+	get_soft_keyboard_height = nil,
 	create_custom_cursor = linux_create_custom_cursor,
 	set_cursor = linux_set_cursor,
 	destroy_custom_cursor = linux_destroy_custom_cursor,

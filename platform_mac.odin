@@ -42,6 +42,9 @@ PLATFORM_MAC :: Platform_Interface {
 	is_cursor_hidden = mac_is_cursor_hidden,
 	set_mouse_locked = mac_set_mouse_locked,
 	is_mouse_locked = mac_is_mouse_locked,
+	// no on screen keyboard here
+	set_soft_keyboard_visible = nil,
+	get_soft_keyboard_height = nil,
 	create_custom_cursor = mac_create_custom_cursor,
 	set_cursor = mac_set_cursor,
 	destroy_custom_cursor = mac_destroy_custom_cursor,

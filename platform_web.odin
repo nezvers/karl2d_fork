@@ -29,6 +29,9 @@ PLATFORM_WEB :: Platform_Interface {
 	is_cursor_hidden = web_is_cursor_hidden,
 	set_mouse_locked = web_set_mouse_locked,
 	is_mouse_locked = web_is_mouse_locked,
+	// no on screen keyboard here
+	set_soft_keyboard_visible = nil,
+	get_soft_keyboard_height = nil,
 	create_custom_cursor = web_create_custom_cursor,
 	set_cursor = web_set_cursor,
 	destroy_custom_cursor = web_destroy_custom_cursor,

@@ -1152,6 +1152,24 @@ is_mouse_locked :: proc() -> bool {
 	return pf.is_mouse_locked(s.pf_state)
 }
 
+// Shows or hides the on-screen keyboard of a touch device (Android; nothing elsewhere: a web page
+// needs a hidden input of its own). The characters typed on it arrive as `Event_Typed_Rune` and the
+// keys as key events. Call it with `true` while a text field has the focus and `false` when it lets go.
+set_soft_keyboard_visible :: proc(visible: bool) {
+	if pf.set_soft_keyboard_visible != nil {
+		pf.set_soft_keyboard_visible(s.pf_state, visible)
+	}
+}
+
+// How many pixels at the bottom of the window the on-screen keyboard covers (0 when it is hidden or
+// the platform has none). A text field that is lower than `get_screen_height() - that` is under it.
+get_soft_keyboard_height :: proc() -> f32 {
+	if pf.get_soft_keyboard_height != nil {
+		return pf.get_soft_keyboard_height(s.pf_state)
+	}
+	return 0
+}
+
 @(deprecated="Use set_mouse_locked instead")
 set_cursor_locked :: proc(locked: bool) {
 	set_mouse_locked(locked)

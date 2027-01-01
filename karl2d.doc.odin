@@ -349,6 +349,15 @@ set_mouse_locked :: proc(locked: bool)
 // current status using this procedure and then lock the mouse if needed.
 is_mouse_locked :: proc() -> bool
 
+// Shows or hides the on-screen keyboard of a touch device (Android; nothing elsewhere: a web page
+// needs a hidden input of its own). The characters typed on it arrive as `Event_Typed_Rune` and the
+// keys as key events. Call it with `true` while a text field has the focus and `false` when it lets go.
+set_soft_keyboard_visible :: proc(visible: bool)
+
+// How many pixels at the bottom of the window the on-screen keyboard covers (0 when it is hidden or
+// the platform has none). A text field that is lower than `get_screen_height() - that` is under it.
+get_soft_keyboard_height :: proc() -> f32
+
 // Returns true if a gamepad with the supplied index is connected. The parameter should be a value
 // between 0 and MAX_GAMEPADS.
 is_gamepad_active :: proc(gamepad: Gamepad_Index) -> bool
@@ -455,6 +464,14 @@ draw_line_strip :: proc(points: []Vec2, thickness: f32, color: Color, closed := 
 // Draws a triangle using three vertices. The order of the vertices does not matter: Clockwise and
 // counter-clockwise triangles will give the same result.
 draw_triangle :: proc(vertices: [3]Vec2, c: Color)
+
+// ODIN_PLUG: one colour per vertex (gradients: meters, spectra), drawn in chunks through the shape texture
+Colored_Vertex :: struct {
+	position: Vec2,
+	color: Color,
+}
+
+draw_colored_triangles :: proc(vertices: []Colored_Vertex)
 
 // Draw a texture at a position. The top-left corner of the texture will end up at the position.
 //
@@ -1178,6 +1195,9 @@ update_audio :: proc()
 //-----------------//
 // RENDER TEXTURES //
 //-----------------//
+RENDER_TEXTURE_FORMATS :: bit_set[Pixel_Format]{.RGBA_32_Float, .RGBA_16_Float, .RG_32_Float, .R_32_Float, .RGBA_8_Norm, .RG_8_Norm, .R_8_Norm}
+
+// ODIN_PLUG: render texture format
 
 // Create a texture that you can render into. Meaning that you can draw into it instead of drawing
 // onto the screen. Use `set_render_texture` to enable this Render Texture for drawing.
@@ -1191,12 +1211,19 @@ update_audio :: proc()
 // The second return value is `true` if the render texture was created correctly. It's optional to
 // handle this error, it will also be logged. In case of failure, the returned `Render_Texture`
 // will still be possible to use, but setting it does nothing, so drawing stays where it was.
+//
+// TODO-UPDATE-COMMENT: `format` may also be a single or two channel format of RENDER_TEXTURE_FORMATS.
+//---
+// ODIN_PLUG: render texture format: `format` is `.RGBA_32_Float` (the default) or `.RGBA_8_Norm`, a quarter of the bytes for a
+// picture that needs no values outside 0..1 (blending large sprites costs about a quarter as much).
+// ODIN_PLUG: multisampled render textures: `samples` 2, 4 or 8 draws into multisampled colour and depth buffers of the target
+// (one mip level only); `texture` then holds what the last `resolve_render_texture` wrote, so resolve before reading it.
 create_render_texture :: proc(
 	width: int,
 	height: int,
 	mip_levels := 1,
-	format := Pixel_Format.RGBA_32_Float,
-	samples := 1,
+	format := Pixel_Format.RGBA_32_Float, // ODIN_PLUG: render texture format
+	samples := 1, // ODIN_PLUG: multisampled render textures
 ) -> (Render_Texture, bool) #optional_ok
 
 // ODIN_PLUG: multisampled render textures: writes the average of the samples of a multisampled render texture into its
@@ -1634,6 +1661,9 @@ get_z :: proc() -> f32
 // library (for example, when doing code hot reload).
 set_internal_state :: proc(state: ^State)
 
+// ODIN_PLUG: the current instance, to restore it after drawing another one
+get_internal_state :: proc() -> ^State
+
 Open_URL_Error :: enum {
 	None,
 
@@ -1991,6 +2021,14 @@ Init_Options :: struct {
 	// coordinates. Only used when `depth_test` is on.
 	depth_range_min: f32,
 	depth_range_max: f32,
+
+	// ODIN_PLUG: Native window to embed into (HWND on Windows), used by audio plugin editors. When set,
+	// Karl2D creates a borderless child window that fills `screen_width` x `screen_height` of the parent,
+	// does not touch process wide settings (DPI awareness, quit messages) and only handles messages of
+	// TODO-UPDATE-COMMENT: Linux (X11, `parent_window` holds the window id) is implemented too.
+	//---
+	// its own window. `window_mode` and `monitor` are ignored. Only implemented on Windows for now.
+	parent_window: rawptr,
 }
 
 DEPTH_RANGE_DEFAULT_MIN :: -1

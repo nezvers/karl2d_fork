@@ -28,6 +28,9 @@ PLATFORM_WINDOWS :: Platform_Interface {
 	is_cursor_hidden = windows_is_cursor_hidden,
 	set_mouse_locked = windows_set_mouse_locked,
 	is_mouse_locked = windows_is_mouse_locked,
+	// no on screen keyboard here
+	set_soft_keyboard_visible = nil,
+	get_soft_keyboard_height = nil,
 	create_custom_cursor = windows_create_custom_cursor,
 	set_cursor = windows_set_cursor,
 	destroy_custom_cursor = windows_destroy_custom_cursor,

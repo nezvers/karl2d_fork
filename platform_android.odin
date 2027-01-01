@@ -35,6 +35,8 @@ PLATFORM_ANDROID :: Platform_Interface {
 	is_cursor_hidden = android_is_cursor_hidden,
 	set_mouse_locked = android_set_mouse_locked,
 	is_mouse_locked = android_is_mouse_locked,
+	set_soft_keyboard_visible = android_set_soft_keyboard_visible,
+	get_soft_keyboard_height = android_get_soft_keyboard_height,
 	create_custom_cursor = android_create_custom_cursor,
 	set_cursor = android_set_cursor,
 	destroy_custom_cursor = android_destroy_custom_cursor,
@@ -60,6 +62,9 @@ Android_State :: struct {
 	mouse_buttons: android.AMotionEventButtons,
 	gamepads: [MAX_GAMEPADS]Android_Gamepad,
 	input_device_ids: [dynamic]i32,
+	keyboard_height: f32,
+	keyboard_requested: bool,
+	keyboard_base: i32,
 }
 
 Android_Gamepad :: struct {
@@ -216,6 +221,13 @@ android_on_input_event :: proc(app: ^app_glue.android_app, event: ^android.AInpu
 
 			android_send_gamepad_button_events(s, gamepad_idx)
 			return 1
+		}
+
+		// a key that types a character: the character is an event of its own (the on-screen keyboard sends keys, not text)
+		if android.AKeyEvent_getAction(event) == .DOWN {
+			if typed, ok := android_key_rune(key_code, android.AKeyEvent_getMetaState(event)); ok {
+				append(&s.events, Event_Typed_Rune { typed = typed })
+			}
 		}
 
 		key := ANDROID_KEY_MAP[key_code]
@@ -539,6 +551,123 @@ android_set_cursor_hidden :: proc(s: ^Android_State, hidden: bool) {
 
 android_is_cursor_hidden :: proc(s: ^Android_State) -> bool {
 	return false
+}
+
+android_set_soft_keyboard_visible :: proc(s: ^Android_State, visible: bool) {
+	// the glue calls this every frame: only a change goes to the system
+	if s.app.activity == nil || s.keyboard_requested == visible {
+		return
+	}
+	s.keyboard_requested = visible
+	if visible {
+		// before the keyboard is up: where the visible part ends without it
+		if bottom, ok := android_visible_bottom(s); ok {
+			s.keyboard_base = bottom
+		}
+	}
+
+	// NativeActivity's own showSoftInput asks for its content view, which is not the view the system serves (the window's
+	// decor view is), and the system turns that request down without a word: ask with the decor view
+	toggle :: proc(activity: ^java.Activity, visible: bool) -> (exception: ^java.Throwable) {
+		name := java.string_from(java.Context_INPUT_METHOD_SERVICE, frame_allocator) or_return
+		service := java.Activity_getSystemService(activity, name) or_return
+		manager := (^java.InputMethodManager)(service)
+		window := java.Activity_getWindow(activity) or_return
+		view := java.Window_getDecorView(window) or_return
+		if visible {
+			java.InputMethodManager_showSoftInput(manager, view, {.IMPLICIT}) or_return
+		} else {
+			token := java.View_getWindowToken(view) or_return
+			java.InputMethodManager_hideSoftInputFromWindow(manager, token, {}) or_return
+		}
+		return
+	}
+
+	java.push_local_frame()
+	exception := toggle((^java.Activity)(s.app.activity.clazz), visible)
+	if exception != nil {
+		message := java.exception_message(exception, frame_allocator)
+		log.errorf("Failed %v the Android keyboard: %v", "showing" if visible else "hiding", message)
+	}
+	java.pop_local_frame()
+	if !visible {
+		s.keyboard_height = 0
+	}
+}
+
+android_get_soft_keyboard_height :: proc(s: ^Android_State) -> f32 {
+	if !s.keyboard_requested || s.app.activity == nil {
+		return 0
+	}
+	bottom, ok := android_visible_bottom(s)
+	if !ok {
+		return s.keyboard_height
+	}
+	// a fullscreen window is not resized by the keyboard and sends no content rect change: the part of the window the system still shows is what tells
+	s.keyboard_height = f32(max(0, s.keyboard_base - bottom))
+	return s.keyboard_height
+}
+
+// The bottom edge, in pixels, of the part of the window that is not covered by the system (the keyboard included).
+android_visible_bottom :: proc(s: ^Android_State) -> (bottom: i32, ok: bool) {
+	query :: proc(activity: ^java.Activity) -> (bottom: i32, exception: ^java.Throwable) {
+		window := java.Activity_getWindow(activity) or_return
+		view := java.Window_getDecorView(window) or_return
+		rect := java.Rect_new() or_return
+		java.View_getWindowVisibleDisplayFrame(view, rect) or_return
+		return java.Rect_get_bottom(rect)
+	}
+
+	java.push_local_frame()
+	exception: ^java.Throwable
+	bottom, exception = query((^java.Activity)(s.app.activity.clazz))
+	java.pop_local_frame()
+	return bottom, exception == nil
+}
+
+// The character a key types with the modifiers that were on (US layout: the on-screen keyboard reports keys, and the
+// layout of a hardware one is not known here). `ok` is false for a key that types nothing.
+android_key_rune :: proc(key_code: android.AKeyCode, meta: android.AMetaState) -> (r: rune, ok: bool) {
+	shift := .SHIFT_ON in meta
+	caps := .CAPS_LOCK_ON in meta
+	if .CTRL_ON in meta || .ALT_ON in meta || .META_ON in meta {
+		return 0, false
+	}
+
+	if key_code >= .A && key_code <= .Z {
+		letter := rune('a') + rune(key_code - .A)
+		return (letter - 32) if shift != caps else letter, true
+	}
+
+	if key_code >= .NUM0 && key_code <= .NUM9 {
+		digit := rune(key_code - .NUM0)
+		if shift {
+			shifted_digits: string = ")!@#$%^&*("
+			return rune(shifted_digits[digit]), true
+		}
+		return '0' + digit, true
+	}
+
+	#partial switch key_code {
+	case .SPACE: return ' ', true
+	case .COMMA: return '<' if shift else ',', true
+	case .PERIOD: return '>' if shift else '.', true
+	case .MINUS: return '_' if shift else '-', true
+	case .EQUALS: return '+' if shift else '=', true
+	case .LEFT_BRACKET: return '{' if shift else '[', true
+	case .RIGHT_BRACKET: return '}' if shift else ']', true
+	case .BACKSLASH: return '|' if shift else '\\', true
+	case .SEMICOLON: return ':' if shift else ';', true
+	case .APOSTROPHE: return '"' if shift else '\'', true
+	case .SLASH: return '?' if shift else '/', true
+	case .GRAVE: return '~' if shift else '`', true
+	case .AT: return '@', true
+	case .PLUS: return '+', true
+	case .STAR: return '*', true
+	case .POUND: return '#', true
+	}
+
+	return 0, false
 }
 
 android_set_mouse_locked :: proc(s: ^Android_State, locked: bool) {
